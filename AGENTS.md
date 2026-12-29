@@ -18,6 +18,11 @@ A lightweight web app for Sean and Ariel's shared reading log.
 - **Never overwrite Column L** in `Reading Log` (it holds Ariel's summary formulas) or **Columns E–I** in `Reading Group Possibilities` (reading group schedule).
 - **CORS rule for Apps Script:** Always send `POST` requests with `Content-Type: text/plain;charset=utf-8` (not `application/json`) so browsers skip the `OPTIONS` preflight that Google Apps Script does not handle.
 
+## Views
+- `#log` (home), `#calendar`, and `#book=<id>`. `showView()` in `app.js` reads the address and shows the right one, so Back and bookmarks work.
+- Clicking a title anywhere opens the book view: all books in a side list, one book with its full notes. The side list is hidden below 940px.
+- A book with no cover in the sheet has one looked up on Open Library when it is opened. It is remembered in that browser only and never written to the sheet.
+
 ## Scope
 - The site shows only the `Reading Log` tab. The reading group and Spinoza tabs stay in the Google Sheet (removed from the site at Sean's request, 2026-12-29). `Code.gs` can still read and write them, but nothing on the site uses that.
 

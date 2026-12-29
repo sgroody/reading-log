@@ -11,6 +11,7 @@
     THEME: 'crl_theme_v1',
     VIEW: 'crl_view_mode_v1',
     LOCAL_DATA: 'crl_local_preview_data_v1',
+    COVERS: 'crl_found_covers_v1',
   };
 
   const RATING_STEPS = [null, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
@@ -26,6 +27,9 @@
   const state = {
     mode: 'disconnected', // 'live' | 'preview' | 'disconnected'
     conn: null,           // { url, key }
+    view: 'log',           // 'log' | 'calendar' | 'book'
+    openBook: null,       // { id, rowNumber, title, reader } while a book is open
+    scroll: { log: 0, calendar: 0 },
     activeReader: localStorage.getItem(STORAGE.READER) || 'Sean',
     theme: localStorage.getItem(STORAGE.THEME) || 'light',
     viewMode: localStorage.getItem(STORAGE.VIEW) || 'editorial',
@@ -152,6 +156,9 @@
     if (i < 1) return escapeHtml(s);
     return `${escapeHtml(s.slice(0, i + 1))} <span class="subtitle">${escapeHtml(s.slice(i + 2))}</span>`;
   }
+
+  const bookHref = (book) => `#book=${encodeURIComponent(book.id)}`;
+  const bookLink = (book, html) => `<a class="book-link" href="${escapeHtml(bookHref(book))}">${html}</a>`;
 
   // The sheet mixes "Last, First" and "First Last"; show one style without changing the sheet.
   function displayAuthor(author) {
@@ -573,6 +580,310 @@
     populateYearFilter();
     renderBoards();
     renderLedger();
+    if (!$('app-shell').hidden) showView();
+  }
+
+  // ==================== VIEWS (log, calendar, one book) ====================
+  // The address after "#" says which view is open, so Back and bookmarks work.
+  function showView() {
+    const hash = window.location.hash;
+    const prevView = state.view;
+    const prevId = state.openBook && state.openBook.id;
+    let view = hash === '#calendar' ? 'calendar' : 'log';
+    let book = null;
+    if (hash.startsWith('#book=')) {
+      let id = hash.slice(6);
+      try { id = decodeURIComponent(id); } catch (_) { /* leave as typed */ }
+      book = findOpenBook(id);
+      if (book) {
+        view = 'book';
+        // Saving a book for the first time gives it a permanent id; keep the address in step.
+        if (book.id !== id) history.replaceState(null, '', bookHref(book));
+      } else {
+        history.replaceState(null, '', '#log');
+      }
+    }
+
+    if (prevView !== 'book') state.scroll[prevView] = window.scrollY;
+    state.view = view;
+    state.openBook = book
+      ? { id: book.id, rowNumber: book.rowNumber, title: book.title, reader: book.reader }
+      : null;
+
+    ['log', 'calendar', 'book'].forEach((v) => { $(`view-${v}`).hidden = v !== view; });
+    $('app-shell').classList.toggle('is-book', view === 'book');
+    qsa('[data-nav]').forEach((a) => {
+      const on = a.dataset.nav === view;
+      a.classList.toggle('is-active', on);
+      if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    document.title = book ? `${book.title} · Reading Log` : view === 'calendar' ? 'Calendar · Reading Log' : 'Reading Log';
+
+    if (view === 'calendar') renderCalendar();
+    if (view === 'book') renderBookView(book, prevView !== 'book' || prevId !== book.id);
+    if (view !== prevView) window.scrollTo(0, view === 'book' ? 0 : state.scroll[view]);
+    else if (view === 'book' && prevId !== book.id) window.scrollTo(0, 0);
+  }
+
+  function findOpenBook(id) {
+    const books = state.data.books;
+    const was = state.openBook && state.openBook.id === id ? state.openBook : null;
+    const exact = books.find((b) => b.id === id);
+    // "row_12" only means "row 12", which can become another book if rows move.
+    if (exact && (!was || !id.startsWith('row_') || exact.title === was.title)) return exact;
+    if (!was) return null;
+    // Same title and reader; if they read it twice, the one nearest the old row.
+    const gap = (b) => Math.abs(b.rowNumber - was.rowNumber);
+    return books.filter((b) => b.title === was.title && b.reader === was.reader)
+      .sort((a, b) => gap(a) - gap(b))[0] || null;
+  }
+
+  const mainTitle = (title) => String(title || 'Untitled').split(': ')[0];
+  const lastName = (author) => displayAuthor(String(author || '').split(';')[0]).replace(/\s*\(.*\)$/, '').split(' ').pop();
+
+  function renderBookView(book, isNew) {
+    const index = $('book-index');
+    const page = $('book-page');
+    const slug = readerSlug(book.reader);
+    const st = entryStatus(book);
+
+    const order = [...state.data.books].sort((a, b) => (
+      (entryStatus(b) === 'reading') - (entryStatus(a) === 'reading')
+      || entrySortDate(b).localeCompare(entrySortDate(a))
+      || b.rowNumber - a.rowNumber));
+    let last = '';
+    const keep = index.scrollTop;
+    index.innerHTML = order.map((b) => {
+      const d = parseIsoDate(entrySortDate(b));
+      const label = entryStatus(b) === 'reading' ? 'Reading now'
+        : d && d.getFullYear() > 0 && entrySortDate(b) !== '0000-00-00' ? d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+          : 'No date';
+      const head = label === last ? '' : `<h2>${label}</h2>`;
+      last = label;
+      return `${head}<a class="by-${readerSlug(b.reader)}" href="${escapeHtml(bookHref(b))}"${b === book ? ' aria-current="page"' : ''}>
+        <span><strong>${escapeHtml(mainTitle(b.title))}</strong> <small>${escapeHtml(lastName(b.author))}</small></span>${starsHtml(b.rating)}</a>`;
+    }).join('');
+    index.scrollTop = keep;
+    const current = qs('[aria-current]', index);
+    if (current && index.clientHeight) {
+      const top = current.offsetTop;
+      if (top < index.scrollTop || top + current.offsetHeight > index.scrollTop + index.clientHeight) {
+        index.scrollTop = top - index.clientHeight / 3;
+      }
+    }
+
+    const group = computeSharedGroups(state.data.books).groups
+      .find((g) => g.sean.id === book.id || g.ariel.id === book.id);
+    const other = group && (group.sean.id === book.id ? group.ariel : group.sean);
+    const colon = String(book.title || '').indexOf(': ');
+    const id = escapeHtml(book.id);
+    const today = todayIso();
+    const facts = [
+      st === 'reading' && book.startDate ? `Day ${diffDaysInclusive(book.startDate, today)}` : '',
+      st === 'dnf' ? 'Did not finish' : '',
+      dateRange(book, true),
+      st === 'finished' && book.days ? plural(book.days, 'day') : '',
+      book.pages ? plural(book.pages, 'page') : '',
+      displayFormat(book.format),
+      book.subject,
+    ].filter(Boolean);
+
+    const paneScroll = page.scrollTop;
+    page.innerHTML = `
+      <header class="book-hero cloth-${slug}">
+        <a class="book-back" href="#log">Back to the log</a>
+        <div class="book-hero-in">
+          <div id="book-cover-slot" class="book-hero-cover"></div>
+          <div class="book-hero-text">
+            <h1 id="book-heading" tabindex="-1">${escapeHtml(mainTitle(book.title))}</h1>
+            ${colon > 0 ? `<p class="book-subtitle">${escapeHtml(book.title.slice(colon + 2))}</p>` : ''}
+            ${book.author ? `<p class="book-author">${escapeHtml(displayAuthor(book.author))}</p>` : ''}
+            ${starsHtml(book.rating)}
+            ${other ? `<a class="book-other" href="${escapeHtml(bookHref(other))}">${escapeHtml(other.reader)} ${entryStatus(other) === 'reading' ? 'is reading it too' : 'read it too'} ${starsHtml(other.rating)}</a>` : ''}
+          </div>
+        </div>
+      </header>
+      <div class="book-body">
+        <aside class="book-facts">
+          <p>${readerNameHtml(book.reader)}</p>
+          ${facts.map((f) => `<p>${escapeHtml(f)}</p>`).join('')}
+          <div class="book-actions">
+            ${st === 'reading' ? `
+              <button type="button" class="btn btn-primary btn-sm" data-action="finish" data-id="${id}">Done</button>
+              <button type="button" class="text-action" data-action="dnf" data-id="${id}">Did not finish</button>` : ''}
+            <button type="button" class="${st === 'reading' ? 'text-action' : 'btn btn-secondary btn-sm'}" data-action="edit" data-id="${id}">Edit</button>
+          </div>
+        </aside>
+        <div class="book-notes">${longNotesHtml(book.notes)}</div>
+      </div>`;
+    page.scrollTop = isNew ? 0 : paneScroll;
+    if (isNew) $('book-heading').focus({ preventScroll: true });
+    fillBookCover(book);
+  }
+
+  // Notes set as reading text: "* " lines become (nested) bullets, the rest paragraphs.
+  function longNotesHtml(notes) {
+    const lines = String(notes || '').split('\n').filter((l) => l.replace(/[*•\-\s]/g, ''));
+    if (!lines.length) return '<p class="book-no-notes">No notes yet.</p>';
+    return lines.map((line) => {
+      const m = line.match(/^(\s*)[*•-]\s+(.*)$/);
+      if (!m) return `<p>${escapeHtml(line.trim())}</p>`;
+      const depth = Math.min(4, Math.floor(m[1].replace(/\t/g, '    ').length / 4));
+      return `<p class="bullet" style="--depth:${depth}">${escapeHtml(m[2])}</p>`;
+    }).join('');
+  }
+
+  // A book with no cover in the sheet gets one looked up when it is opened. The result is
+  // remembered in this browser only; nothing is written to the sheet.
+  const coverMisses = new Set();
+  function savedCovers() {
+    try { return JSON.parse(localStorage.getItem(STORAGE.COVERS)) || {}; } catch (_) { return {}; }
+  }
+
+  async function findCover(book) {
+    const key = `${normalizeTitleKey(book.title)}|${lastName(book.author).toLowerCase()}`;
+    const known = savedCovers()[key];
+    if (known) return known;
+    if (coverMisses.has(key)) return '';
+    const wanted = normalizeTitleKey(mainTitle(book.title));
+    const q = `${mainTitle(book.title)} ${lastName(book.author)}`.replace(/[“”"]/g, '');
+    try {
+      const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=10&fields=title,author_name,cover_i`,
+        { signal: AbortSignal.timeout(9000) });
+      if (!res.ok) return '';
+      const hit = ((await res.json()).docs || []).find((d) => d.cover_i
+        && normalizeTitleKey(d.title).startsWith(wanted)
+        && authorsCompatible(book.author, (d.author_name || []).join(' ')));
+      if (!hit) { coverMisses.add(key); return ''; }
+      const url = `https://covers.openlibrary.org/b/id/${hit.cover_i}-L.jpg`;
+      localStorage.setItem(STORAGE.COVERS, JSON.stringify({ ...savedCovers(), [key]: url }));
+      return url;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async function fillBookCover(book) {
+    const slot = $('book-cover-slot');
+    const own = safeUrl(book.coverUrl);
+    const url = own || await findCover(book);
+    if (!slot.isConnected) return; // moved on to another book meanwhile
+    if (!url) { slot.remove(); return; }
+    const img = new Image();
+    img.alt = '';
+    if (!own) img.title = 'Cover found on Open Library; it may be a different edition. Use Edit to choose another.';
+    img.onload = () => { if (img.naturalWidth > 20) slot.replaceChildren(img); else slot.remove(); };
+    img.onerror = () => slot.remove();
+    img.src = url;
+  }
+
+  // Two readers' books against one time axis: Sean above it, Ariel below.
+  function renderCalendar() {
+    const el = $('view-calendar');
+    const today = todayIso();
+    const dated = state.data.books.filter((b) => parseIsoDate(b.startDate) || parseIsoDate(b.endDate));
+    const placed = dated.filter((b) => readerSlug(b.reader) !== 'none');
+    if (!placed.length) {
+      el.innerHTML = '<div class="empty-state">Books appear here once they have a start date.</div>';
+      return;
+    }
+    const startOf = (b) => parseIsoDate(b.startDate) || parseIsoDate(b.endDate);
+    const endOf = (b) => parseIsoDate(b.endDate) || (entryStatus(b) === 'reading' ? parseIsoDate(today) : startOf(b));
+
+    // Begin at the first start, but never more than two months before the first finish,
+    // so one very old start date cannot squash everything else.
+    const firstStart = new Date(Math.min(...placed.map(startOf)));
+    const firstEnd = new Date(Math.min(...placed.map(endOf)));
+    const floor = new Date(firstEnd.getFullYear(), firstEnd.getMonth() - 2, 1);
+    const from = firstStart > floor ? new Date(firstStart.getFullYear(), firstStart.getMonth(), 1) : floor;
+    const lastDay = new Date(Math.max(parseIsoDate(today), ...placed.map(endOf)));
+    const to = new Date(lastDay.getFullYear(), lastDay.getMonth() + 1, 1);
+    const months = [];
+    for (let d = from; d < to; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(d);
+
+    const cs = getComputedStyle(el);
+    const room = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const width = Math.max(Math.floor(room), months.length * 80);
+    const x = (d) => Math.max(0, ((d - from) / (to - from)) * width);
+    const pen = document.createElement('canvas').getContext('2d');
+    pen.font = '500 15px "Alegreya Sans", "Segoe UI", sans-serif';
+
+    const ROW = 23;
+    const AXIS = 36;
+    const at = new Map();
+    const half = (slug) => {
+      const lanes = [];
+      const items = placed.filter((b) => readerSlug(b.reader) === slug)
+        .sort((a, b) => startOf(a) - startOf(b))
+        .map((b) => {
+          const name = mainTitle(b.title);
+          const label = name.length > 34 ? `${name.slice(0, 32).trim()}…` : name;
+          const left = x(startOf(b));
+          const bar = Math.max(5, x(new Date(endOf(b).getTime() + 86400000)) - left);
+          const text = pen.measureText(label).width + 12;
+          const flip = left + bar + text > width && left > text;
+          const x0 = flip ? left - text : left;
+          const x1 = flip ? left + bar : left + bar + text;
+          let lane = 0;
+          while (lanes[lane] && lanes[lane].some(([p, q]) => x0 < q + 8 && x1 > p - 8)) lane += 1;
+          (lanes[lane] ||= []).push([x0, x1]);
+          return { b, label, left, bar, flip, x0, lane };
+        });
+      const height = Math.max(1, lanes.length) * ROW + 16;
+      items.forEach((it) => {
+        it.y = slug === 'sean' ? height - (it.lane + 1) * ROW - 8 : it.lane * ROW + 8;
+        at.set(it.b.id, it);
+      });
+      return {
+        height,
+        html: `<div class="cal-half by-${slug}" style="height:${height}px">${items.map(({ b, label, bar, flip, x0, y }) => {
+          const rated = typeof b.rating === 'number';
+          const tip = [b.title, displayAuthor(b.author), dateRange(b, true), rated ? `${b.rating} stars` : ''].filter(Boolean).join('\n');
+          return `<a class="cal-book${flip ? ' is-flipped' : ''}" href="${escapeHtml(bookHref(b))}" title="${escapeHtml(tip)}" style="left:${x0.toFixed(1)}px;top:${y}px">
+            <i class="${rated ? '' : 'is-unrated'}" style="width:${bar.toFixed(1)}px${rated ? `;opacity:${(0.25 + b.rating * 0.15).toFixed(2)}` : ''}"></i><span>${escapeHtml(label)}</span></a>`;
+        }).join('')}</div>`,
+      };
+    };
+    const sean = half('sean');
+    const ariel = half('ariel');
+    const total = sean.height + AXIS + ariel.height;
+
+    const links = computeSharedGroups(state.data.books).groups.map((g) => {
+      const p = at.get(g.sean.id);
+      const q = at.get(g.ariel.id);
+      if (!p || !q) return '';
+      const px = p.left + p.bar - 2;
+      const qx = q.left + q.bar - 2;
+      const mid = sean.height + AXIS / 2;
+      return `<path d="M${px} ${p.y + 15}C${px} ${mid},${qx} ${mid},${qx} ${sean.height + AXIS + q.y + 6}"/>`;
+    }).join('');
+    const loose = state.data.books.filter((b) => !placed.includes(b));
+
+    const old = qs('.cal-scroll', el);
+    const keep = old && old.dataset.width === String(width) ? old.scrollLeft : null;
+    el.innerHTML = `
+      <div class="cal-top">
+        <h2 class="board-name name-sean">Sean</h2>
+        <p>Each bar runs from start to finish. Stronger colour is a higher rating; hollow is unrated. Blue lines join books you both read.</p>
+      </div>
+      <div class="cal-scroll" data-width="${width}">
+        <div class="cal" style="width:${width}px;height:${total}px">
+          ${months.map((d) => `<i class="cal-line" style="left:${x(d).toFixed(1)}px"></i>`).join('')}
+          <svg width="${width}" height="${total}" aria-hidden="true">${links}</svg>
+          ${sean.html}
+          <div class="cal-axis" style="height:${AXIS}px">${months.map((d, i) => `<span style="left:${x(d).toFixed(1)}px">${d.toLocaleDateString('en-US', { month: 'short' })}${i === 0 || d.getMonth() === 0 ? ` ${d.getFullYear()}` : ''}</span>`).join('')}</div>
+          ${ariel.html}
+        </div>
+      </div>
+      <h2 class="board-name name-ariel">Ariel</h2>
+      ${loose.length ? `<p class="cal-loose">Not shown, because the reader or dates are missing: ${loose.map((b) => bookLink(b, escapeHtml(mainTitle(b.title)))).join(', ')}.</p>` : ''}`;
+    const scroller = qs('.cal-scroll', el);
+    // When it is wider than the screen, open on the latest thing either reader started or finished.
+    const latest = Math.max(...placed.map((b) => {
+      const it = at.get(b.id);
+      return entryStatus(b) === 'reading' ? it.left : it.left + it.bar;
+    }));
+    scroller.scrollLeft = keep ?? latest - scroller.clientWidth * 0.6;
   }
 
   function populateYearFilter() {
@@ -632,7 +943,7 @@
       <article class="now">
         ${realCoverHtml(book)}
         <div class="now-body">
-          <h3 class="now-title">${escapeHtml(book.title)}</h3>
+          <h3 class="now-title">${bookLink(book, escapeHtml(book.title))}</h3>
           ${book.author ? `<p>${escapeHtml(displayAuthor(book.author))}</p>` : ''}
           ${book.notes ? `<p class="now-note">${escapeHtml(book.notes)}</p>` : ''}
           <div class="now-foot">
@@ -794,7 +1105,7 @@
     return `
       <article class="entry by-${readerSlug(book.reader)}">
         <div class="entry-main">
-          <h3 class="entry-title">${titleHtml(book.title)}</h3>
+          <h3 class="entry-title">${bookLink(book, titleHtml(book.title))}</h3>
           <p class="entry-author">${escapeHtml(displayAuthor(book.author))}${named ? `${book.author ? ' &nbsp; ' : ''}<strong>${readerNameHtml(book.reader)}</strong>` : ''}</p>
           ${metaHtml(book, { shared, showYear })}
           ${notesHtml(book)}
@@ -814,7 +1125,7 @@
     return `
       <article class="pair">
         <header class="pair-head">
-          <h2 class="entry-title">${titleHtml(g.title)}</h2>
+          <h2 class="entry-title">${bookLink(state.activeReader === 'Ariel' ? g.ariel : g.sean, titleHtml(g.title))}</h2>
           <p class="entry-author">${escapeHtml(displayAuthor(g.author))}</p>
         </header>
         <div class="spread">${page(g.sean)}${page(g.ariel)}</div>
@@ -837,7 +1148,7 @@
               <tr>
                 <td><strong>${readerNameHtml(b.reader)}</strong></td>
                 <td>
-                  <div class="td-title">${titleHtml(b.title)}</div>
+                  <div class="td-title">${bookLink(b, titleHtml(b.title))}</div>
                   ${escapeHtml(displayAuthor(b.author))}${sharedIds.has(b.id) ? ' &nbsp;<span class="entry-both">Read by both</span>' : ''}
                 </td>
                 <td>${escapeHtml(b.subject)}</td>
@@ -1179,6 +1490,24 @@
 
   // ==================== EVENTS ====================
   function wireEvents() {
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    window.addEventListener('hashchange', () => {
+      if ($('app-shell').hidden) return;
+      closeAllModals();
+      showView();
+    });
+    let resizeTimer;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (state.view === 'calendar' && !$('app-shell').hidden) renderCalendar();
+      }, 150);
+    });
+    // Label widths are measured, so measure again once the real font has arrived.
+    document.fonts?.load('500 15px "Alegreya Sans"').then(() => {
+      if (state.view === 'calendar' && !$('app-shell').hidden) renderCalendar();
+    });
+
     $('btn-theme').addEventListener('click', () => {
       applyTheme(state.theme === 'dark' ? 'light' : 'dark');
     });
@@ -1454,6 +1783,11 @@
           coverUrl: $('edit-cover-url').value.trim(),
         };
         const res = await apiCall('updateBook', { entry });
+        // Keep the open book page on this book even if its title or reader changed.
+        if (state.openBook && state.openBook.id === orig.id) {
+          state.openBook.title = entry.title;
+          state.openBook.reader = entry.reader;
+        }
         state.data = res.data;
         closeAllModals();
         renderAll();
@@ -1483,6 +1817,7 @@
           rowNumber: orig.rowNumber,
           title: orig.title,
         });
+        if (state.view === 'book') history.replaceState(null, '', '#log');
         state.data = res.data;
         closeAllModals();
         renderAll();
@@ -1527,7 +1862,7 @@
       const anyModalOpen = qsa('.modal-backdrop').some((m) => !m.hidden);
       if (inInput || anyModalOpen) return;
 
-      if (ev.key === '/') {
+      if (ev.key === '/' && state.view === 'log') {
         ev.preventDefault();
         $('filter-search').focus();
       } else if ((ev.key === 'n' || ev.key === 'N') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {

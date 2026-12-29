@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Reading Log</title>
   <meta name="description" content="A shared reading log." />
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <link rel="stylesheet" href="styles.css?v=5" />
 </head>
 <body>
   <!-- ==================== SIGN-IN SCREEN ==================== -->
@@ -32,6 +32,10 @@
   <div id="app-shell" class="app-shell" hidden>
     <header class="masthead wrap">
       <h1 class="masthead-title">Reading Log</h1>
+      <nav class="nav-row" aria-label="Views">
+        <a class="nav-tab" href="#log" data-nav="log">Log</a>
+        <a class="nav-tab" href="#calendar" data-nav="calendar">Calendar</a>
+      </nav>
       <div class="masthead-controls">
         <div class="reader-toggle" role="group" aria-label="Who is logging">
           <span class="reader-toggle-label">Logging as</span>
@@ -74,7 +78,7 @@
 
     <main class="page">
       <!-- ==================== LOG ==================== -->
-      <section>
+      <section id="view-log">
         <section class="band band-split" aria-label="Reading now">
           <div id="boards" class="wrap boards"></div>
         </section>
@@ -128,6 +132,15 @@
         </div>
       </section>
 
+
+      <!-- ==================== CALENDAR ==================== -->
+      <section id="view-calendar" class="wrap" hidden></section>
+
+      <!-- ==================== ONE BOOK ==================== -->
+      <section id="view-book" class="book-view" hidden>
+        <nav id="book-index" class="book-index" aria-label="All books"></nav>
+        <article id="book-page" class="book-page"></article>
+      </section>
     </main>
   </div>
 
@@ -464,6 +477,6 @@
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
   <script src="local-preview-data.js" onerror="void 0"></script>
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
