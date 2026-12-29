@@ -3,241 +3,163 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Common Reading Log</title>
-  <meta name="description" content="A shared archival reading ledger." />
+  <title>Reading Log</title>
+  <meta name="description" content="A shared reading log." />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- ==================== LOCK / CONNECT SCREEN ==================== -->
-  <main id="connect-screen" class="connect-screen" hidden>
-    <div class="connect-card">
-      <div class="connect-masthead">
-        <div class="brand-crest brand-crest-lg" aria-hidden="true">R</div>
-        <div>
-          <p class="eyebrow">Shared Reading Ledger</p>
-          <h1>Common Reading Log</h1>
-        </div>
-      </div>
-
-      <p class="connect-lead">
-        Enter your Google Sheets sync link and shared passphrase to open your reading log.
-        Your reading data lives privately in your Google Sheet — nothing is stored in this public website.
-      </p>
-
-      <form id="connect-form" class="form-stack">
-        <div class="field">
-          <label for="connect-url">Google Apps Script Web App URL</label>
-          <input
-            id="connect-url"
-            type="url"
-            placeholder="https://script.google.com/macros/s/.../exec"
-            autocomplete="off"
-            required
-          />
-          <span class="field-hint">The URL ending in <code>/exec</code> from your Google Sheet deployment.</span>
-        </div>
-
-        <div class="field">
-          <label for="connect-key">Shared Passphrase</label>
+  <!-- ==================== SIGN-IN SCREEN ==================== -->
+  <main id="connect-screen" class="gate-screen" hidden>
+    <div class="gate-inner">
+      <h1 class="gate-title">Reading Log</h1>
+      <hr class="gate-rule" aria-hidden="true" />
+      <form id="connect-form" class="gate-form">
+        <div class="gate-field">
+          <label for="connect-key" class="sr-only">Password</label>
           <input
             id="connect-key"
             type="password"
-            placeholder="Enter your shared passphrase"
+            placeholder="Password"
             autocomplete="current-password"
+            autofocus
             required
           />
+          <button type="submit" id="connect-submit" class="btn btn-primary">Enter</button>
         </div>
-
-        <div class="field">
-          <label>Who is reading on this device?</label>
-          <div class="segmented" role="radiogroup" aria-label="Select reader">
-            <label class="seg-option">
-              <input type="radio" name="connect-reader" value="Sean" checked />
-              <span>Sean</span>
-            </label>
-            <label class="seg-option">
-              <input type="radio" name="connect-reader" value="Ariel" />
-              <span>Ariel</span>
-            </label>
-          </div>
-        </div>
-
-        <div id="connect-error" class="form-error" role="alert" hidden></div>
-
-        <div class="connect-actions">
-          <button type="submit" id="connect-submit" class="btn btn-primary btn-block">
-            Open Reading Log
-          </button>
-          <button type="button" id="local-preview-btn" class="btn btn-secondary btn-block" hidden>
-            Open Local Preview (86 imported books)
-          </button>
-        </div>
+        <div id="connect-error" class="gate-error" role="alert" hidden></div>
       </form>
-
-      <details class="setup-accordion">
-        <summary>First time setting up? Connect your Google Sheet in 2 minutes</summary>
-        <ol class="setup-steps">
-          <li>Open your reading log in Google Sheets. If you see a green <strong>.XLSX</strong> badge beside the title, click <strong>File &rarr; Save as Google Sheets</strong> so Google can attach a script.</li>
-          <li>In the native Google Sheet, click <strong>Extensions &rarr; Apps Script</strong>.</li>
-          <li>Replace the starter code with <code>apps-script/Code.gs</code> from your project folder, and change <code>CHANGE_ME_BEFORE_DEPLOY</code> to a passphrase for you and Ariel.</li>
-          <li>Click <strong>Deploy &rarr; New deployment &rarr; Web app</strong> (Execute as: <em>Me</em>, Who has access: <em>Anyone</em>), approve permissions, and paste the <code>/exec</code> URL above.</li>
-          <li>Once connected, click <strong>Share &amp; Settings</strong> to copy a one-click magic link for Ariel.</li>
-        </ol>
-      </details>
+      <button type="button" id="local-preview-btn" class="btn-link gate-preview-link" hidden>
+        Open local preview
+      </button>
     </div>
   </main>
 
   <!-- ==================== MAIN APPLICATION ==================== -->
   <div id="app-shell" class="app-shell" hidden>
-    <header class="site-header">
-      <div class="header-inner">
-        <div class="brand-block">
-          <div class="brand-crest" aria-hidden="true">R</div>
-          <div>
-            <h1>Common Reading Log</h1>
-            <p id="sync-status" class="brand-sub">Connecting...</p>
-          </div>
+    <header class="masthead">
+      <div class="masthead-top">
+        <div class="masthead-title-wrap">
+          <h1 class="masthead-title">Reading Log</h1>
+          <span id="sync-status" class="masthead-status"></span>
         </div>
 
-        <div class="header-controls">
-          <div class="reader-switcher" title="Switch who is currently logging books">
-            <span class="switcher-label">You:</span>
-            <button type="button" class="reader-pill" data-active-reader="Sean">Sean</button>
-            <button type="button" class="reader-pill" data-active-reader="Ariel">Ariel</button>
+        <div class="masthead-controls">
+          <div class="reader-toggle" role="group" aria-label="Active reader">
+            <button type="button" class="reader-opt" data-active-reader="Sean">Sean</button>
+            <span class="sep" aria-hidden="true">/</span>
+            <button type="button" class="reader-opt" data-active-reader="Ariel">Ariel</button>
           </div>
 
-          <button type="button" id="btn-start-book" class="btn btn-primary">
+          <button type="button" id="btn-start-book" class="btn btn-primary btn-sm">
+            + Start a book
+          </button>
+
+          <button type="button" id="btn-refresh" class="icon-btn" title="Refresh from Google Sheets" aria-label="Refresh">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M8 2.5v11M2.5 8h11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-            </svg>
-            <span>Start a Book</span>
-          </button>
-
-          <button type="button" id="btn-refresh" class="btn btn-icon" title="Sync latest changes from Google Sheets" aria-label="Sync now">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.61M13.5 2.5v2.75h-2.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.61M13.5 2.5v2.75h-2.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
           </button>
 
-          <button type="button" id="btn-settings" class="btn btn-icon" title="Share link, export, and connection settings" aria-label="Share and settings">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.4"/>
-              <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.15 1.15M11.45 11.45l1.15 1.15M12.6 3.4l-1.15 1.15M4.55 11.45L3.4 12.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          <button type="button" id="btn-settings" class="icon-btn" title="Sheet, backups, and sign out" aria-label="Settings">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.3"/>
+              <path d="M8 1.6v1.5M8 12.9v1.5M1.6 8h1.5M12.9 8h1.5M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
             </svg>
           </button>
 
-          <button type="button" id="btn-theme" class="btn btn-icon" title="Switch light / dark paper" aria-label="Toggle theme">
-            <svg id="theme-icon-moon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M13.2 9.9A5.5 5.5 0 0 1 6.1 2.8a5.5 5.5 0 1 0 7.1 7.1Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+          <button type="button" id="btn-theme" class="icon-btn" title="Switch light / dark paper" aria-label="Toggle theme">
+            <svg id="theme-icon-moon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M13.2 9.9A5.5 5.5 0 0 1 6.1 2.8a5.5 5.5 0 1 0 7.1 7.1Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
             </svg>
-            <svg id="theme-icon-sun" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" hidden>
-              <circle cx="8" cy="8" r="2.8" stroke="currentColor" stroke-width="1.4"/>
-              <path d="M8 1.5v1.4M8 13.1v1.4M1.5 8h1.4M13.1 8h1.4M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            <svg id="theme-icon-sun" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" hidden>
+              <circle cx="8" cy="8" r="2.7" stroke="currentColor" stroke-width="1.3"/>
+              <path d="M8 1.6v1.3M8 13.1v1.3M1.6 8h1.3M13.1 8h1.3M3.5 3.5l.95.95M11.55 11.55l.95.95M12.5 3.5l-.95.95M4.45 11.55l-.95.95" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
             </svg>
           </button>
         </div>
       </div>
 
-      <nav class="tab-bar" aria-label="Reading log sections">
-        <div class="tab-bar-inner">
-          <button type="button" class="tab-btn is-active" data-tab="log">
-            <span>Reading Log</span>
-            <span id="tab-count-log" class="tab-count">0</span>
-          </button>
-          <button type="button" class="tab-btn" data-tab="possibilities">
-            <span>Reading Group</span>
-            <span id="tab-count-possibilities" class="tab-count">0</span>
-          </button>
-          <button type="button" class="tab-btn" data-tab="spinoza">
-            <span>Spinoza Extravaganza</span>
-            <span id="tab-count-spinoza" class="tab-count">0</span>
-          </button>
-        </div>
+      <nav class="nav-row" aria-label="Sections">
+        <button type="button" class="nav-tab is-active" data-tab="log">
+          Log <span id="tab-count-log" class="nav-count">0</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="possibilities">
+          Reading Group <span id="tab-count-possibilities" class="nav-count">0</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="spinoza">
+          Spinoza Extravaganza <span id="tab-count-spinoza" class="nav-count">0</span>
+        </button>
       </nav>
     </header>
 
-    <div id="preview-banner" class="preview-banner" hidden>
-      <div class="preview-banner-inner">
-        <span>
-          <strong>Local Preview Mode</strong> — Changes save to this browser only until you connect your live Google Sheet.
-        </span>
-        <button type="button" id="btn-connect-live-from-banner" class="btn btn-sm btn-secondary">
-          Connect Live Google Sheet
-        </button>
-      </div>
+    <div id="preview-banner" class="preview-strip" hidden>
+      <span>Local preview — changes stay in this browser until you sign in.</span>
+      <button type="button" id="btn-connect-live-from-banner" class="btn-link">Sign in to live sheet</button>
     </div>
 
-    <main class="main-content">
+    <main class="page">
       <!-- ==================== TAB 1: READING LOG ==================== -->
       <section id="tab-log" class="tab-panel">
-        <!-- Currently Reading Shelf -->
-        <section class="active-shelf" aria-labelledby="active-shelf-heading">
-          <div class="section-head">
-            <div>
-              <h2 id="active-shelf-heading">Currently Reading</h2>
-              <p id="active-shelf-sub" class="section-sub">Books on the desk right now</p>
-            </div>
-            <button type="button" id="btn-start-book-inline" class="btn btn-secondary btn-sm">
-              + Add Active Book
-            </button>
+        <!-- Currently Reading -->
+        <section class="desk-section" aria-labelledby="active-shelf-heading">
+          <div class="section-bar">
+            <h2 id="active-shelf-heading" class="section-kicker">Currently Reading</h2>
+            <span id="active-shelf-sub" class="section-note"></span>
           </div>
-          <div id="active-books-grid" class="active-books-grid"></div>
+          <div id="active-books-grid" class="desk-grid"></div>
         </section>
 
-        <!-- Quiet Ledger Stats Strip -->
-        <section id="stats-strip" class="stats-strip" aria-label="Reading statistics"></section>
+        <!-- Colophon / Stats Line -->
+        <section id="stats-strip" class="colophon-line" aria-label="Reading summary"></section>
 
         <!-- Filter & Search Bar -->
-        <section class="toolbar" aria-label="Filter reading log">
-          <div class="toolbar-row">
-            <div class="search-box">
-              <svg class="search-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.5"/>
-                <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-              </svg>
-              <input id="filter-search" type="search" placeholder="Search titles, authors, subjects, or notes..." />
+        <section class="controls-bar" aria-label="Filter reading log">
+          <div class="controls-top">
+            <div class="search-wrap">
+              <input id="filter-search" type="search" placeholder="Search title, author, subject, or notes…" />
             </div>
 
-            <div class="filter-pills" role="group" aria-label="Filter by reader">
-              <button type="button" class="pill is-active" data-reader-filter="all">All</button>
-              <button type="button" class="pill" data-reader-filter="Sean">Sean</button>
-              <button type="button" class="pill" data-reader-filter="Ariel">Ariel</button>
-              <button type="button" class="pill pill-brass" data-reader-filter="both">Read by Both</button>
+            <div class="filter-tabs" role="group" aria-label="Filter by reader">
+              <button type="button" class="filter-tab is-active" data-reader-filter="all">All</button>
+              <button type="button" class="filter-tab" data-reader-filter="Sean">Sean</button>
+              <button type="button" class="filter-tab" data-reader-filter="Ariel">Ariel</button>
+              <button type="button" class="filter-tab" data-reader-filter="both">Read by Both</button>
             </div>
           </div>
 
-          <div class="toolbar-row toolbar-row-secondary">
-            <div class="toolbar-selects">
+          <div class="controls-bottom">
+            <div class="select-group">
               <select id="filter-year" aria-label="Filter by year">
-                <option value="all">All Years</option>
+                <option value="all">All years</option>
               </select>
 
               <select id="filter-status" aria-label="Filter by status">
                 <option value="completed">Finished &amp; DNF</option>
-                <option value="all">All Entries</option>
-                <option value="finished">Finished Only</option>
-                <option value="reading">Currently Reading</option>
-                <option value="dnf">DNF Only</option>
-                <option value="notes">With Notes / Reviews</option>
+                <option value="all">All entries</option>
+                <option value="finished">Finished only</option>
+                <option value="reading">Currently reading</option>
+                <option value="dnf">DNF only</option>
+                <option value="notes">With notes</option>
               </select>
 
               <select id="filter-sort" aria-label="Sort entries">
-                <option value="recent">Sort: Most Recent</option>
-                <option value="oldest">Sort: Oldest First</option>
-                <option value="rating-desc">Sort: Highest Rated</option>
-                <option value="rating-asc">Sort: Lowest Rated</option>
-                <option value="pages-desc">Sort: Most Pages</option>
-                <option value="days-desc">Sort: Longest Read</option>
-                <option value="title">Sort: Title A–Z</option>
-                <option value="author">Sort: Author A–Z</option>
+                <option value="recent">Most recent</option>
+                <option value="oldest">Oldest first</option>
+                <option value="rating-desc">Highest rated</option>
+                <option value="rating-asc">Lowest rated</option>
+                <option value="pages-desc">Most pages</option>
+                <option value="days-desc">Longest read</option>
+                <option value="title">Title A–Z</option>
+                <option value="author">Author A–Z</option>
               </select>
             </div>
 
-            <div class="toolbar-right">
-              <span id="results-count" class="results-count"></span>
-              <div class="view-toggle" role="group" aria-label="View mode">
-                <button type="button" class="view-btn is-active" data-view="editorial">Editorial</button>
-                <button type="button" class="view-btn" data-view="table">Table</button>
+            <div class="controls-right">
+              <span id="results-count" class="count-label"></span>
+              <div class="view-switch" role="group" aria-label="View mode">
+                <button type="button" class="view-opt is-active" data-view="editorial">Ledger</button>
+                <span class="sep" aria-hidden="true">/</span>
+                <button type="button" class="view-opt" data-view="table">Table</button>
               </div>
             </div>
           </div>
@@ -249,58 +171,52 @@
 
       <!-- ==================== TAB 2: READING GROUP POSSIBILITIES ==================== -->
       <section id="tab-possibilities" class="tab-panel" hidden>
-        <div class="section-head">
+        <div class="section-bar section-bar-lg">
           <div>
-            <h2>Reading Group Possibilities</h2>
-            <p class="section-sub">Shared shelf of books to consider next. Click <strong>Start Reading</strong> on any title to move it onto your active desk.</p>
+            <h2 class="section-heading">Reading Group Possibilities</h2>
+            <p class="section-note">Books to consider next. Click <em>Start</em> on any title to move it onto your desk.</p>
           </div>
-          <button type="button" id="btn-add-possibility" class="btn btn-primary btn-sm">
-            + Suggest a Book
+          <button type="button" id="btn-add-possibility" class="btn btn-secondary btn-sm">
+            + Suggest a book
           </button>
         </div>
 
         <details id="schedule-drawer" class="schedule-drawer" hidden>
           <summary>
             <span>Reading Group Schedule</span>
-            <span id="schedule-count" class="badge-subtle"></span>
+            <span id="schedule-count" class="count-label"></span>
           </summary>
           <div id="schedule-table-wrap" class="schedule-table-wrap"></div>
         </details>
 
-        <div class="toolbar toolbar-compact">
-          <div class="toolbar-row">
-            <div class="search-box">
-              <svg class="search-icon" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <circle cx="7" cy="7" r="4.8" stroke="currentColor" stroke-width="1.5"/>
-                <path d="M10.7 10.7L14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-              </svg>
-              <input id="poss-search" type="search" placeholder="Filter possibilities by title or author..." />
-            </div>
-            <div class="filter-pills" role="group" aria-label="Filter by suggester">
-              <button type="button" class="pill is-active" data-sugg-filter="all">All</button>
-              <button type="button" class="pill" data-sugg-filter="Ariel">Ariel</button>
-              <button type="button" class="pill" data-sugg-filter="Sean">Sean</button>
-            </div>
+        <div class="controls-top controls-top-spaced">
+          <div class="search-wrap">
+            <input id="poss-search" type="search" placeholder="Filter by title or author…" />
+          </div>
+          <div class="filter-tabs" role="group" aria-label="Filter by suggester">
+            <button type="button" class="filter-tab is-active" data-sugg-filter="all">All</button>
+            <button type="button" class="filter-tab" data-sugg-filter="Ariel">Ariel</button>
+            <button type="button" class="filter-tab" data-sugg-filter="Sean">Sean</button>
           </div>
         </div>
 
-        <div id="possibilities-list" class="catalog-grid"></div>
+        <div id="possibilities-list" class="index-list"></div>
       </section>
 
       <!-- ==================== TAB 3: SPINOZA EXTRAVAGANZA ==================== -->
       <section id="tab-spinoza" class="tab-panel" hidden>
-        <div class="section-head">
+        <div class="section-bar section-bar-lg">
           <div>
-            <h2>Spinoza Extravaganza</h2>
-            <p class="section-sub">Secondary readings, commentaries, and shared reference links.</p>
+            <h2 class="section-heading">Spinoza Extravaganza</h2>
+            <p class="section-note">Secondary readings, commentaries, and shared references.</p>
           </div>
-          <button type="button" id="btn-add-spinoza" class="btn btn-primary btn-sm">
-            + Add Spinoza Text
+          <button type="button" id="btn-add-spinoza" class="btn btn-secondary btn-sm">
+            + Add text
           </button>
         </div>
 
-        <div id="spinoza-links" class="resource-links"></div>
-        <div id="spinoza-list" class="catalog-grid"></div>
+        <div id="spinoza-links" class="resource-row"></div>
+        <div id="spinoza-list" class="index-list"></div>
       </section>
     </main>
   </div>
@@ -309,10 +225,7 @@
   <div id="modal-start" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-start-title">
     <div class="modal modal-lg">
       <div class="modal-head">
-        <div>
-          <p class="eyebrow">Add to Reading Log</p>
-          <h2 id="modal-start-title">Start a Book</h2>
-        </div>
+        <h2 id="modal-start-title">Start a Book</h2>
         <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
       </div>
 
@@ -323,21 +236,21 @@
             <input
               id="book-search-input"
               type="search"
-              placeholder="Search book title, author, or ISBN (e.g. The Ethics Spinoza, Romanland)..."
+              placeholder="Title, author, or ISBN…"
               autocomplete="off"
             />
             <button type="submit" id="book-search-btn" class="btn btn-primary">Search</button>
           </form>
 
           <div id="book-search-status" class="search-status">
-            Search Open Library &amp; Google Books to auto-fill title, author, cover, page count, and subject.
+            Search Open Library &amp; Google Books to confirm edition details.
           </div>
 
           <div id="book-search-results" class="search-results"></div>
 
           <div class="manual-link-row">
             <button type="button" id="btn-enter-manually" class="btn-link">
-              Can't find this edition? Enter details manually &rarr;
+              Or enter book details manually &rarr;
             </button>
           </div>
         </div>
@@ -345,11 +258,10 @@
         <!-- Step 2: Confirm & Customize -->
         <form id="start-confirm-form" class="form-stack" hidden>
           <div class="confirm-banner">
-            <div id="start-cover-preview" class="confirm-cover"></div>
+            <div id="start-cover-preview"></div>
             <div class="confirm-banner-meta">
-              <p class="eyebrow">Confirm Details</p>
               <h3 id="start-preview-heading">Selected Book</h3>
-              <button type="button" id="btn-back-to-search" class="btn-link">&larr; Pick a different book</button>
+              <button type="button" id="btn-back-to-search" class="btn-link">&larr; Choose a different edition</button>
             </div>
           </div>
 
@@ -373,23 +285,23 @@
               </select>
             </div>
             <div class="field">
-              <label for="start-date">Start Date</label>
+              <label for="start-date">Start date</label>
               <input id="start-date" type="date" />
             </div>
             <div class="field">
-              <label for="start-pages">Core Page Count</label>
-              <input id="start-pages" type="number" min="1" max="9999" placeholder="e.g. 320" />
+              <label for="start-pages">Core pages</label>
+              <input id="start-pages" type="number" min="1" max="9999" placeholder="Optional" />
             </div>
           </div>
 
           <div class="form-grid-2">
             <div class="field">
-              <label for="start-subject">Subject / Tags</label>
+              <label for="start-subject">Subject</label>
               <input id="start-subject" type="text" placeholder="e.g. Philosophy, Byzantine history" />
             </div>
             <div class="field">
               <label for="start-format">Format</label>
-              <input id="start-format" type="text" list="format-datalist" placeholder="EPUB, PDF, Paperback..." />
+              <input id="start-format" type="text" list="format-datalist" placeholder="EPUB, PDF, Paperback…" />
               <div class="quick-chips" data-target-input="start-format">
                 <button type="button" class="chip" data-chip="EPUB">EPUB</button>
                 <button type="button" class="chip" data-chip="PDF">PDF</button>
@@ -401,15 +313,15 @@
           </div>
 
           <div class="field">
-            <label for="start-notes">Initial Notes <span class="label-opt">(optional — translation, edition, reading group)</span></label>
-            <textarea id="start-notes" rows="2" placeholder="e.g. Trans. Fagles, or reading alongside Spinoza Extravaganza..."></textarea>
+            <label for="start-notes">Initial notes <span class="label-opt">(optional)</span></label>
+            <textarea id="start-notes" rows="2" placeholder="Translation, edition, or reading group…"></textarea>
           </div>
 
           <details class="backfill-toggle">
-            <summary>Already finished this book? Add end date &amp; rating now</summary>
+            <summary>Already finished? Add end date &amp; rating now</summary>
             <div class="form-grid-2 backfill-body">
               <div class="field">
-                <label for="start-end-date">End Date</label>
+                <label for="start-end-date">End date</label>
                 <input id="start-end-date" type="date" />
               </div>
               <div class="field">
@@ -423,7 +335,7 @@
 
           <div class="modal-footer">
             <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
-            <button type="submit" id="start-submit-btn" class="btn btn-primary">Start Reading</button>
+            <button type="submit" id="start-submit-btn" class="btn btn-primary">Start reading</button>
           </div>
         </form>
       </div>
@@ -434,10 +346,7 @@
   <div id="modal-finish" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-finish-title">
     <div class="modal modal-md">
       <div class="modal-head">
-        <div>
-          <p class="eyebrow">Complete Entry</p>
-          <h2 id="modal-finish-title">Finish &amp; Review</h2>
-        </div>
+        <h2 id="modal-finish-title">Finish &amp; Review</h2>
         <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
       </div>
 
@@ -453,19 +362,19 @@
             </label>
             <label class="seg-option">
               <input type="radio" name="finish-outcome" value="dnf" />
-              <span>Did Not Finish (DNF)</span>
+              <span>Did not finish (DNF)</span>
             </label>
           </div>
         </div>
 
         <div class="form-grid-3">
           <div class="field" id="finish-end-date-field">
-            <label for="finish-end-date">End Date</label>
+            <label for="finish-end-date">End date</label>
             <input id="finish-end-date" type="date" />
             <span id="finish-days-hint" class="field-hint"></span>
           </div>
           <div class="field">
-            <label for="finish-pages">Core Page Count</label>
+            <label for="finish-pages">Core pages</label>
             <input id="finish-pages" type="number" min="1" max="9999" placeholder="Optional" />
           </div>
           <div class="field">
@@ -480,11 +389,11 @@
         </div>
 
         <div class="field">
-          <label for="finish-notes">Review, Quotes &amp; Notes</label>
+          <label for="finish-notes">Notes, review &amp; quotes</label>
           <textarea
             id="finish-notes"
             rows="6"
-            placeholder="Your verdict, favorite quotes, page references, or takeaways..."
+            placeholder="Verdict, quotes, page references, or takeaways…"
           ></textarea>
         </div>
 
@@ -492,7 +401,7 @@
 
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
-          <button type="submit" id="finish-submit-btn" class="btn btn-sherwood">Save &amp; Mark Done</button>
+          <button type="submit" id="finish-submit-btn" class="btn btn-sherwood">Save &amp; mark done</button>
         </div>
       </form>
     </div>
@@ -502,20 +411,17 @@
   <div id="modal-edit" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-edit-title">
     <div class="modal modal-lg">
       <div class="modal-head">
-        <div>
-          <p class="eyebrow">Ledger Entry</p>
-          <h2 id="modal-edit-title">Edit Book</h2>
-        </div>
+        <h2 id="modal-edit-title">Edit Entry</h2>
         <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
       </div>
 
       <form id="edit-form" class="modal-body form-stack">
         <div class="edit-top-bar">
-          <div id="edit-cover-preview" class="confirm-cover confirm-cover-sm"></div>
+          <div id="edit-cover-preview"></div>
           <div class="edit-top-actions">
-            <p class="field-hint">Missing cover art or page count? Look up this title automatically.</p>
+            <p class="field-hint">Look up cover art or page count for this edition.</p>
             <button type="button" id="btn-edit-lookup" class="btn btn-secondary btn-sm">
-              Find Cover &amp; Details
+              Find cover &amp; details
             </button>
           </div>
         </div>
@@ -543,14 +449,14 @@
             </select>
           </div>
           <div class="field">
-            <label for="edit-start-date">Start Date</label>
+            <label for="edit-start-date">Start date</label>
             <input id="edit-start-date" type="date" />
           </div>
           <div class="field">
-            <label for="edit-end-date">End Date <span class="label-opt">(blank = reading, or DNF)</span></label>
+            <label for="edit-end-date">End date <span class="label-opt">(or DNF)</span></label>
             <div class="inline-input-action">
               <input id="edit-end-date" type="text" placeholder="YYYY-MM-DD or DNF" />
-              <button type="button" id="btn-edit-today" class="btn btn-sm btn-secondary" title="Set to today">Today</button>
+              <button type="button" id="btn-edit-today" class="btn btn-sm btn-secondary">Today</button>
             </div>
           </div>
         </div>
@@ -561,7 +467,7 @@
             <input id="edit-subject" type="text" />
           </div>
           <div class="field">
-            <label for="edit-pages">Core Page Count</label>
+            <label for="edit-pages">Core pages</label>
             <input id="edit-pages" type="number" min="1" max="9999" />
           </div>
           <div class="field">
@@ -576,49 +482,46 @@
         </div>
 
         <div class="field">
-          <label for="edit-notes">Notes &amp; Review</label>
+          <label for="edit-notes">Notes &amp; review</label>
           <textarea id="edit-notes" rows="6"></textarea>
         </div>
 
         <div class="field">
-          <label for="edit-cover-url">Cover Image URL <span class="label-opt">(optional)</span></label>
-          <input id="edit-cover-url" type="url" placeholder="https://..." />
+          <label for="edit-cover-url">Cover image URL <span class="label-opt">(optional)</span></label>
+          <input id="edit-cover-url" type="url" placeholder="https://…" />
         </div>
 
         <input id="edit-entry-id" type="hidden" />
 
         <div class="modal-footer modal-footer-split">
-          <button type="button" id="btn-delete-entry" class="btn btn-danger-ghost">Delete Entry</button>
+          <button type="button" id="btn-delete-entry" class="btn btn-danger-ghost">Delete entry</button>
           <div class="modal-footer-right">
             <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
-            <button type="submit" id="edit-submit-btn" class="btn btn-primary">Save Changes</button>
+            <button type="submit" id="edit-submit-btn" class="btn btn-primary">Save changes</button>
           </div>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- ==================== MODAL: SUGGEST BOOK (POSSIBILITIES / SPINOZA) ==================== -->
+  <!-- ==================== MODAL: SUGGEST BOOK ==================== -->
   <div id="modal-suggest" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-suggest-title">
     <div class="modal modal-md">
       <div class="modal-head">
-        <div>
-          <p id="modal-suggest-eyebrow" class="eyebrow">Reading Group Possibilities</p>
-          <h2 id="modal-suggest-title">Suggest a Book</h2>
-        </div>
+        <h2 id="modal-suggest-title">Suggest a Book</h2>
         <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
       </div>
 
       <div class="modal-body form-stack">
         <form id="suggest-search-form" class="search-modal-bar">
-          <input id="suggest-search-input" type="search" placeholder="Optional: search a title to auto-fill..." autocomplete="off" />
+          <input id="suggest-search-input" type="search" placeholder="Search a title to auto-fill…" autocomplete="off" />
           <button type="submit" class="btn btn-secondary">Search</button>
         </form>
         <div id="suggest-search-results" class="search-results search-results-compact" hidden></div>
 
         <form id="suggest-form" class="form-stack">
           <div class="field">
-            <label for="suggest-title">Book Title *</label>
+            <label for="suggest-title">Book title *</label>
             <input id="suggest-title" type="text" required />
           </div>
           <div class="field">
@@ -626,7 +529,7 @@
             <input id="suggest-author" type="text" />
           </div>
           <div class="field" id="suggest-who-field">
-            <label for="suggest-who">Suggested By</label>
+            <label for="suggest-who">Suggested by</label>
             <select id="suggest-who">
               <option value="Sean">Sean</option>
               <option value="Ariel">Ariel</option>
@@ -635,58 +538,50 @@
           <input id="suggest-mode" type="hidden" value="possibility" />
           <div class="modal-footer">
             <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
-            <button type="submit" id="suggest-submit-btn" class="btn btn-primary">Add to List</button>
+            <button type="submit" id="suggest-submit-btn" class="btn btn-primary">Add to list</button>
           </div>
         </form>
       </div>
     </div>
   </div>
 
-  <!-- ==================== MODAL: SETTINGS & SHARE ==================== -->
+  <!-- ==================== MODAL: SETTINGS ==================== -->
   <div id="modal-settings" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
     <div class="modal modal-md">
       <div class="modal-head">
-        <div>
-          <p class="eyebrow">Connection &amp; Backup</p>
-          <h2 id="modal-settings-title">Share &amp; Settings</h2>
-        </div>
+        <h2 id="modal-settings-title">Settings</h2>
         <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
       </div>
 
       <div class="modal-body form-stack">
-        <div id="settings-share-box" class="settings-box">
-          <h3>Share with Ariel</h3>
-          <p class="field-hint">
-            Copy a one-click magic link. Opening it connects Ariel's phone or laptop automatically — the passphrase stays in the link fragment (after <code>#</code>) and is never sent to GitHub.
-          </p>
+        <div id="settings-share-box" class="settings-section">
+          <h3>Google Sheet &amp; Sharing</h3>
+          <p class="field-hint">Anyone with the site address and password can sign in, or send a one-click link.</p>
           <div class="inline-actions">
-            <button type="button" id="btn-copy-invite" class="btn btn-primary btn-sm">Copy Magic Invite Link</button>
+            <button type="button" id="btn-copy-invite" class="btn btn-secondary btn-sm">Copy one-click link</button>
             <a id="btn-open-sheet" class="btn btn-secondary btn-sm" href="#" target="_blank" rel="noopener" hidden>Open Google Sheet &nearr;</a>
           </div>
         </div>
 
-        <div class="settings-box">
-          <h3>Export &amp; Backup</h3>
-          <p class="field-hint">Download a clean local copy of the full reading log anytime.</p>
+        <div class="settings-section">
+          <h3>Backup</h3>
           <div class="inline-actions">
             <button type="button" id="btn-export-csv" class="btn btn-secondary btn-sm">Download CSV</button>
             <button type="button" id="btn-export-json" class="btn btn-secondary btn-sm">Download JSON</button>
           </div>
         </div>
 
-        <div class="settings-box">
-          <h3>Connection</h3>
+        <div class="settings-section">
+          <h3>Session</h3>
           <p id="settings-conn-summary" class="field-hint"></p>
           <div class="inline-actions">
-            <button type="button" id="btn-change-connection" class="btn btn-secondary btn-sm">Change Sheet / Passphrase</button>
-            <button type="button" id="btn-disconnect" class="btn btn-danger-ghost btn-sm">Lock / Sign Out</button>
+            <button type="button" id="btn-disconnect" class="btn btn-danger-ghost btn-sm">Sign out</button>
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Shared Datalist for Formats -->
   <datalist id="format-datalist">
     <option value="EPUB"></option>
     <option value="PDF"></option>
@@ -698,10 +593,8 @@
     <option value="Audiobook, EPUB"></option>
   </datalist>
 
-  <!-- Toast Notification -->
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
-  <!-- Optional local-only preview file (gitignored, never present on public GitHub Pages) -->
   <script src="local-preview-data.js" onerror="void 0"></script>
   <script src="app.js"></script>
 </body>
