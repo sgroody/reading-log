@@ -1,6 +1,6 @@
 # Common Reading Log
 
-A lightweight, warm archival web app for Sean and Ariel's shared reading log, reading group possibilities list, and Spinoza Extravaganza shelf.
+A lightweight web app for Sean and Ariel's shared reading log, reading group possibilities list, and Spinoza Extravaganza shelf.
 
 ## How it works
 - **Frontend:** Zero-dependency vanilla HTML, CSS, and JavaScript (`index.html`, `styles.css`, `app.js`). Hosted on GitHub Pages (public repo, zero private data inside).
@@ -17,3 +17,12 @@ A lightweight, warm archival web app for Sean and Ariel's shared reading log, re
 - **Never commit `local-preview-data.js` or any `.xlsx`/`.csv` exports** — `.gitignore` blocks them so personal reading notes never enter a public GitHub repo.
 - **Never overwrite Column L** in `Reading Log` (it holds Ariel's summary formulas) or **Columns E–I** in `Reading Group Possibilities` (reading group schedule).
 - **CORS rule for Apps Script:** Always send `POST` requests with `Content-Type: text/plain;charset=utf-8` (not `application/json`) so browsers skip the `OPTIONS` preflight that Google Apps Script does not handle.
+
+## Design rules
+- **Facing pages.** Sean is always the left page, Ariel the right, with months down the middle. One reader at a time, and phones, use a single column.
+- **Colour means "whose".** Green is Sean, red is Ariel, blue is shared. Do not use them as decoration. The page itself is white (near-black in dark mode).
+- **No cream paper, Palatino-style serif with a rust accent, tracked capitals, monospace labels, pill badges, cards or rules between every row.** Sean rejected that look as "Claudish".
+- **Type:** Alegreya for titles and notes, Alegreya Sans for everything else. Both are stored in `fonts/` (Latin, extended Latin, Cyrillic; Open Font License).
+- **Covers appear only when there is a real one.** Never draw placeholder covers in the log.
+- Author names and formats are tidied on screen only (`displayAuthor`, `displayFormat`); the sheet keeps what was typed.
+- After changing `styles.css` or `app.js`, raise the `?v=` number in `index.html` so browsers fetch the new files.

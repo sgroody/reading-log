@@ -128,51 +128,73 @@
     return '0000-00-00';
   }
 
-  function formatStars(rating) {
-    if (rating === null || rating === undefined || rating === '') return '';
-    const r = Number(rating);
-    if (isNaN(r)) return '';
-    const full = Math.floor(r);
-    const half = (r - full) >= 0.45 ? 1 : 0;
-    const empty = Math.max(0, 5 - full - half);
-    return '★'.repeat(full) + (half ? '½' : '') + '☆'.repeat(empty);
-  }
-
-  function coverTone(book) {
-    const reader = String(book.reader || '').toLowerCase();
-    if (reader === 'sean') return 'sherwood';
-    if (reader === 'ariel') return 'oxblood';
-    const tones = ['navy', 'umber', 'slate', 'oxblood', 'sherwood'];
-    const hash = Array.from(String(book.title || 'x')).reduce((a, c) => a + c.charCodeAt(0), 0);
-    return tones[hash % tones.length];
-  }
-
-  function buildCoverPlate(title, author, tone) {
-    return `
-      <div class="cover-plate" data-tone="${escapeHtml(tone || 'navy')}">
-        <span class="cover-plate-title">${escapeHtml(title || 'Untitled')}</span>
-        <span class="cover-plate-author">${escapeHtml(author || '')}</span>
-      </div>`;
-  }
-  window.__fallbackCoverPlate = ({ title, author, tone }) => buildCoverPlate(title, author, tone);
-
   function renderCoverHtml(book, sizeClass = '') {
     const url = safeUrl(book.coverUrl);
-    if (url) {
-      return `
-        <div class="book-cover ${sizeClass}">
-          <img src="${escapeHtml(url)}" alt="" loading="lazy"
-            onerror="this.parentElement.innerHTML=window.__fallbackCoverPlate(${escapeHtml(JSON.stringify({ title: book.title || '', author: book.author || '', tone: coverTone(book) }))})" />
-        </div>`;
-    }
-    return `<div class="book-cover ${sizeClass}">${buildCoverPlate(book.title, book.author, coverTone(book))}</div>`;
+    const img = url ? `<img src="${escapeHtml(url)}" alt="" loading="lazy" onerror="this.remove()" />` : '';
+    return `<div class="book-cover ${sizeClass}">${img}</div>`;
   }
 
-  function readerTagHtml(reader) {
-    const r = String(reader || '').trim();
-    if (r.toLowerCase() === 'sean') return '<span class="reader-tag reader-tag-sean">Sean</span>';
-    if (r.toLowerCase() === 'ariel') return '<span class="reader-tag reader-tag-ariel">Ariel</span>';
-    return `<span class="reader-tag reader-tag-unassigned">${escapeHtml(r || 'Unassigned')}</span>`;
+  // Shelves and log entries show a cover only when there is a real one.
+  function realCoverHtml(book) {
+    const url = safeUrl(book.coverUrl);
+    return url
+      ? `<div class="book-cover"><img src="${escapeHtml(url)}" alt="" loading="lazy" onerror="this.parentElement.remove()" /></div>`
+      : '';
+  }
+
+  function readerSlug(reader) {
+    const r = String(reader || '').trim().toLowerCase();
+    return r === 'sean' || r === 'ariel' ? r : 'none';
+  }
+
+  function readerNameHtml(reader) {
+    return `<span class="name-${readerSlug(reader)}">${escapeHtml(String(reader || '').trim() || 'No reader set')}</span>`;
+  }
+
+  // "Main Title: Subtitle" -> strong main title, lighter subtitle
+  function titleHtml(title) {
+    const s = String(title || 'Untitled');
+    const i = s.indexOf(': ');
+    if (i < 1) return escapeHtml(s);
+    return `${escapeHtml(s.slice(0, i + 1))} <span class="subtitle">${escapeHtml(s.slice(i + 2))}</span>`;
+  }
+
+  // The sheet mixes "Last, First" and "First Last"; show one style without changing the sheet.
+  function displayAuthor(author) {
+    const names = String(author || '').split(';').map((part) => {
+      const m = part.trim().match(/^([^,]+),\s*([^,(]+?)\s*(\(.*\))?$/);
+      return m ? [m[2], m[1], m[3]].filter(Boolean).join(' ') : part.trim();
+    }).filter(Boolean);
+    return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] || '');
+  }
+
+  function displayFormat(format) {
+    return String(format || '').replace(/\b(epub|pdf)\b/gi, (m) => m.toUpperCase());
+  }
+
+  function starsHtml(rating) {
+    if (rating === null || rating === undefined || rating === '' || isNaN(Number(rating))) return '';
+    const r = Number(rating);
+    return `<span class="stars" role="img" aria-label="${r} out of 5" title="${r} out of 5"><i style="width:${Math.min(100, r * 20)}%"></i></span>`;
+  }
+
+  const plural = (n, word) => `${Number(n).toLocaleString()} ${word}${Number(n) === 1 ? '' : 's'}`;
+
+  // Compact date range; the year is left out when a month heading already gives it.
+  function dateRange(book, showYear) {
+    const a = parseIsoDate(book.startDate);
+    const b = parseIsoDate(book.endDate);
+    const fmt = (d, year, month = true) => d.toLocaleDateString('en-US', {
+      ...(month ? { month: 'short' } : {}), day: 'numeric', ...(year ? { year: 'numeric' } : {}),
+    });
+    if (a && b && book.startDate !== book.endDate) {
+      const sameYear = a.getFullYear() === b.getFullYear();
+      const sameMonth = sameYear && a.getMonth() === b.getMonth();
+      if (sameMonth) return `${fmt(a, false)}–${b.getDate()}${showYear ? `, ${b.getFullYear()}` : ''}`;
+      return `${fmt(a, !sameYear)} – ${fmt(b, showYear || !sameYear)}`;
+    }
+    if (b || !a) return b ? fmt(b, showYear) : '';
+    return `Started ${fmt(a, showYear)}`;
   }
 
   function toast(message, isError = false) {
@@ -527,8 +549,11 @@
   function setActiveReader(reader) {
     state.activeReader = reader === 'Ariel' ? 'Ariel' : 'Sean';
     localStorage.setItem(STORAGE.READER, state.activeReader);
+    document.documentElement.setAttribute('data-reader', state.activeReader);
     qsa('[data-active-reader]').forEach((btn) => {
-      btn.classList.toggle('is-active', btn.dataset.activeReader === state.activeReader);
+      const on = btn.dataset.activeReader === state.activeReader;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', String(on));
     });
   }
 
@@ -544,7 +569,7 @@
     }).join('');
 
     if (readoutId && $(readoutId)) {
-      $(readoutId).textContent = current !== null ? `${formatStars(current)} (${current}/5)` : 'Unrated';
+      $(readoutId).textContent = current !== null ? `${current} out of 5` : 'none yet';
     }
 
     el.onclick = (ev) => {
@@ -558,35 +583,20 @@
 
   // ==================== RENDERING ====================
   function updateSyncStatusText() {
-    const el = $('sync-status');
+    const el = $('btn-refresh');
     if (!el) return;
-    if (state.mode === 'preview') {
-      el.textContent = 'Local preview';
-      return;
-    }
-    if (state.isSyncing) {
-      el.textContent = 'Syncing…';
-      return;
-    }
     const when = state.data.syncedAt
       ? new Date(state.data.syncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
       : '';
-    el.textContent = when ? `Synced ${when}` : '';
+    el.title = state.isSyncing ? 'Syncing…' : when ? `Refresh (last synced ${when})` : 'Refresh';
   }
 
   function renderAll() {
     updateSyncStatusText();
     $('preview-banner').hidden = state.mode !== 'preview';
 
-    $('tab-count-log').textContent = state.data.books.length;
-    $('tab-count-possibilities').textContent = state.data.possibilities.length;
-    $('tab-count-spinoza').textContent = (state.data.spinoza && state.data.spinoza.books)
-      ? state.data.spinoza.books.length
-      : 0;
-
     populateYearFilter();
-    renderCurrentlyReading();
-    renderStats();
+    renderBoards();
     renderLedger();
     renderPossibilities();
     renderSpinoza();
@@ -607,85 +617,61 @@
     state.filters.year = select.value;
   }
 
-  function renderCurrentlyReading() {
-    const grid = $('active-books-grid');
-    const active = state.data.books
-      .filter((b) => entryStatus(b) === 'reading')
-      .sort((a, b) => {
-        const aMine = a.reader === state.activeReader ? 0 : 1;
-        const bMine = b.reader === state.activeReader ? 0 : 1;
-        if (aMine !== bMine) return aMine - bMine;
-        return entrySortDate(b).localeCompare(entrySortDate(a));
-      });
-
-    $('active-shelf-sub').textContent = active.length
-      ? `${active.length} in progress`
-      : '';
-
-    if (!active.length) {
-      grid.innerHTML = `<div class="empty-shelf">Nothing actively being read right now.</div>`;
-      return;
-    }
-
+  // The two boards: what each reader has open now, with their totals.
+  function renderBoards() {
+    const year = state.filters.year;
     const today = todayIso();
-    grid.innerHTML = active.map((book) => {
-      const daysSoFar = book.startDate ? diffDaysInclusive(book.startDate, today) : null;
-      const metaParts = [];
-      if (book.startDate) metaParts.push(`Started ${formatShortDate(book.startDate)}`);
-      if (book.format) metaParts.push(book.format);
-      if (book.pages) metaParts.push(`${book.pages} pp.`);
+    const board = (name) => {
+      const mine = state.data.books.filter((b) => readerSlug(b.reader) === name.toLowerCase());
+      const open = mine
+        .filter((b) => entryStatus(b) === 'reading')
+        .sort((a, b) => entrySortDate(b).localeCompare(entrySortDate(a)));
+      const done = mine.filter((b) => entryStatus(b) === 'finished' && (year === 'all' || entryYear(b) === year));
+      const rated = done.map((b) => b.rating).filter((r) => typeof r === 'number' && !isNaN(r));
+      const pages = done.reduce((sum, b) => sum + (Number(b.pages) || 0), 0);
+      const stats = [
+        `${done.length} finished${year === 'all' ? '' : ` in ${year}`}`,
+        rated.length ? `${(rated.reduce((x, y) => x + y, 0) / rated.length).toFixed(1)} stars on average` : '',
+        pages ? `${pages.toLocaleString()} pages` : '',
+      ].filter(Boolean).join(', ');
 
       return `
-        <article class="active-card" data-entry-id="${escapeHtml(book.id)}">
-          ${renderCoverHtml(book)}
-          <div class="active-card-body">
-            <div class="active-card-top">
-              ${readerTagHtml(book.reader)}
-              ${daysSoFar ? `<span class="day-pill">Day ${daysSoFar}</span>` : ''}
-            </div>
-            <h3 class="active-card-title">${escapeHtml(book.title)}</h3>
-            ${book.author ? `<p class="active-card-author">${escapeHtml(book.author)}</p>` : ''}
-            ${metaParts.length ? `<div class="active-card-meta">${metaParts.map((m) => `<span>${escapeHtml(m)}</span>`).join('')}</div>` : ''}
-            ${book.notes ? `<p class="active-card-note">${escapeHtml(book.notes)}</p>` : ''}
-            <div class="active-card-actions">
-              <button type="button" class="text-action text-action-accent" data-action="finish" data-id="${escapeHtml(book.id)}">Mark done</button>
-              <button type="button" class="text-action" data-action="edit" data-id="${escapeHtml(book.id)}">Edit</button>
-              <button type="button" class="text-action" data-action="dnf" data-id="${escapeHtml(book.id)}">DNF</button>
-            </div>
+        <section class="board board-${name.toLowerCase()}">
+          <div class="board-head">
+            <h2 class="board-name">${name}</h2>
+            <p class="board-stats">${escapeHtml(stats)}</p>
           </div>
-        </article>`;
-    }).join('');
+          ${open.map((b) => boardBook(b, today)).join('') || '<p class="board-empty">Nothing open right now.</p>'}
+        </section>`;
+    };
+    $('boards').innerHTML = board('Sean') + board('Ariel');
   }
 
-  function renderStats() {
-    const strip = $('stats-strip');
-    const year = state.filters.year;
-    const pool = state.data.books.filter((b) => year === 'all' || entryYear(b) === year);
-    const finished = pool.filter((b) => entryStatus(b) === 'finished');
-
-    const byReader = (name) => finished.filter((b) => String(b.reader || '').toLowerCase() === name);
-    const seanBooks = byReader('sean');
-    const arielBooks = byReader('ariel');
-
-    const avgRating = (arr) => {
-      const rated = arr.map((b) => b.rating).filter((r) => typeof r === 'number' && !isNaN(r));
-      if (!rated.length) return null;
-      return (rated.reduce((s, x) => s + x, 0) / rated.length).toFixed(2);
-    };
-    const sumPages = (arr) => arr.reduce((s, b) => s + (Number(b.pages) || 0), 0);
-
-    const { groups } = computeSharedGroups(pool);
-    const arielPages = sumPages(arielBooks);
-    const seanPages = sumPages(seanBooks);
-    const seanAvg = avgRating(seanBooks);
-    const arielAvg = avgRating(arielBooks);
-    const scope = year === 'all' ? '' : ` in ${escapeHtml(year)}`;
-
-    strip.innerHTML = `
-      <span><strong>${finished.length}</strong> finished${scope}</span>
-      <span><strong>Sean</strong> ${seanBooks.length}${seanAvg ? ` · ★ ${seanAvg}` : ''}${seanPages ? ` · ${seanPages.toLocaleString()} pp.` : ''}</span>
-      <span><strong>Ariel</strong> ${arielBooks.length}${arielAvg ? ` · ★ ${arielAvg}` : ''}${arielPages ? ` · ${arielPages.toLocaleString()} pp.` : ''}</span>
-      <span><strong>${groups.length}</strong> read by both</span>`;
+  function boardBook(book, today) {
+    const day = book.startDate ? diffDaysInclusive(book.startDate, today) : null;
+    const line = [
+      day ? `Day ${day}` : '',
+      displayFormat(book.format),
+      book.pages ? plural(book.pages, 'page') : '',
+    ].filter(Boolean).join(', ');
+    const id = escapeHtml(book.id);
+    return `
+      <article class="now">
+        ${realCoverHtml(book)}
+        <div class="now-body">
+          <h3 class="now-title">${escapeHtml(book.title)}</h3>
+          ${book.author ? `<p>${escapeHtml(displayAuthor(book.author))}</p>` : ''}
+          ${book.notes ? `<p class="now-note">${escapeHtml(book.notes)}</p>` : ''}
+          <div class="now-foot">
+            <p class="now-line"${book.startDate ? ` title="Started ${escapeHtml(formatShortDate(book.startDate))}"` : ''}>${escapeHtml(line)}</p>
+            <div class="now-actions">
+              <button type="button" class="btn" data-action="finish" data-id="${id}">Done</button>
+              <button type="button" class="text-action" data-action="edit" data-id="${id}">Edit</button>
+              <button type="button" class="text-action" data-action="dnf" data-id="${id}">Did not finish</button>
+            </div>
+          </div>
+        </div>
+      </article>`;
   }
 
   function getFilteredBooks() {
@@ -734,138 +720,131 @@
 
     if (state.filters.reader === 'both' && state.viewMode === 'editorial') {
       const { groups } = computeSharedGroups(list);
-      $('results-count').textContent = `${groups.length} shared`;
-      if (!groups.length) {
-        container.innerHTML = `<div class="empty-state">No shared books match these filters.</div>`;
-        return;
-      }
-      container.innerHTML = `<div class="ledger-stream">${groups.map(renderSharedGroupCard).join('')}</div>`;
+      $('results-count').textContent = plural(groups.length, 'book');
+      container.innerHTML = groups.length
+        ? groups.map(renderPair).join('')
+        : '<div class="empty-state">No shared books match these filters.</div>';
       return;
     }
 
-    $('results-count').textContent = `${list.length} ${list.length === 1 ? 'entry' : 'entries'}`;
-
+    $('results-count').textContent = plural(list.length, 'book');
     if (!list.length) {
-      container.innerHTML = `<div class="empty-state">No entries match that search.</div>`;
-      return;
-    }
-
-    if (state.viewMode === 'table') {
+      container.innerHTML = '<div class="empty-state">Nothing matches. Try a shorter search or a different filter.</div>';
+    } else if (state.viewMode === 'table') {
       container.innerHTML = renderLedgerTable(list, sharedIds);
     } else {
-      container.innerHTML = `<div class="ledger-stream">${list.map((b) => renderEditorialEntry(b, sharedIds.has(b.id))).join('')}</div>`;
+      container.innerHTML = renderPages(list, sharedIds);
     }
   }
 
-  function renderEditorialEntry(book, isShared) {
-    const st = entryStatus(book);
-    const hasNotes = Boolean(book.notes && book.notes.trim());
-    const longNotes = hasNotes && (book.notes.length > 290 || book.notes.split('\n').length > 4);
-    const isExpanded = state.expandedNotes.has(book.id);
+  const narrowScreen = window.matchMedia('(max-width: 760px)');
 
-    const dateStr = st === 'reading'
-      ? `Started ${formatShortDate(book.startDate)}`
-      : st === 'dnf'
-        ? `${formatShortDate(book.startDate)} → DNF`
-        : (book.startDate && book.endDate && book.startDate !== book.endDate)
-          ? `${formatShortDate(book.startDate)} – ${formatShortDate(book.endDate)}`
-          : formatShortDate(book.endDate || book.startDate);
+  // Facing pages when both readers are shown on a wide screen; otherwise one column.
+  // Date sorts are broken up by month, other sorts run straight through.
+  function renderPages(list, sharedIds) {
+    const byDate = state.filters.sort === 'recent' || state.filters.sort === 'oldest';
+    const facing = state.filters.reader === 'all' && !narrowScreen.matches;
+    const showReader = state.filters.reader === 'all' && !facing;
 
-    const daysText = (st === 'finished' && book.days)
-      ? `${book.days} ${book.days === 1 ? 'day' : 'days'}`
-      : '';
+    const groups = [];
+    for (const b of list) {
+      const key = byDate ? entrySortDate(b).slice(0, 7) : '';
+      let g = groups[groups.length - 1];
+      if (!g || g.key !== key) groups.push(g = { key, books: [] });
+      g.books.push(b);
+    }
+    const monthHtml = (key) => {
+      if (!key) return '';
+      const d = parseIsoDate(`${key}-01`);
+      const label = key.startsWith('0000') || !d
+        ? 'No date'
+        : d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      return `<h2 class="month-name">${label}</h2>`;
+    };
+    const entries = (books, named) => books
+      .map((b) => renderEntry(b, { shared: sharedIds.has(b.id), named, showYear: !byDate })).join('');
 
+    if (!facing) {
+      return groups.map((g) => `
+        <section class="${g.key ? 'month-single' : 'single-plain'}">
+          ${monthHtml(g.key)}<div>${entries(g.books, showReader)}</div>
+        </section>`).join('');
+    }
+
+    const side = (books, slug) => books.filter((b) => readerSlug(b.reader) === slug);
     return `
-      <article class="ledger-entry" data-entry-id="${escapeHtml(book.id)}">
-        ${renderCoverHtml(book, 'book-cover-sm')}
-        <div class="entry-main">
-          <div class="entry-head">
-            <div>
-              <div class="entry-title-row">
-                <h3 class="entry-title">${escapeHtml(book.title)}</h3>
-                ${readerTagHtml(book.reader)}
-                ${isShared ? '<span class="meta-flag">Shared</span>' : ''}
-                ${st === 'dnf' ? '<span class="meta-flag meta-flag-dnf">DNF</span>' : ''}
-                ${st === 'reading' ? '<span class="meta-flag meta-flag-muted">Reading</span>' : ''}
-              </div>
-              ${book.author ? `<p class="entry-author">${escapeHtml(book.author)}</p>` : ''}
+      <div class="spread leaf-heads" aria-hidden="true">
+        <div class="leaf name-sean">Sean</div><div class="leaf name-ariel">Ariel</div>
+      </div>` + groups.map((g) => {
+        const loose = side(g.books, 'none');
+        return `
+          <section class="month">
+            ${monthHtml(g.key)}
+            <div class="spread">
+              <div class="leaf">${entries(side(g.books, 'sean'))}</div>
+              <div class="leaf">${entries(side(g.books, 'ariel'))}</div>
             </div>
+            ${loose.length ? `<div class="unplaced">${entries(loose, true)}</div>` : ''}
+          </section>`;
+      }).join('');
+  }
 
-            ${book.rating !== null && book.rating !== undefined ? `
-              <div class="entry-rating-block" title="Rated ${book.rating} out of 5">
-                <span class="stars">${formatStars(book.rating)}</span>
-                <span class="rating-num">${book.rating}</span>
-              </div>` : ''}
-          </div>
+  function metaHtml(book, { shared = false, showYear = true } = {}) {
+    const st = entryStatus(book);
+    const parts = [
+      st === 'dnf' ? '<span class="entry-flag">Did not finish</span>' : '',
+      escapeHtml(dateRange(book, showYear)),
+      st === 'finished' && book.days > 1 ? plural(book.days, 'day') : '',
+      book.pages ? plural(book.pages, 'page') : '',
+      escapeHtml(displayFormat(book.format)),
+      escapeHtml(book.subject),
+      shared ? '<span class="entry-both">Read by both</span>' : '',
+    ].filter(Boolean).map((p) => (p.startsWith('<') ? p : `<span>${p}</span>`));
+    const id = escapeHtml(book.id);
+    if (st === 'reading') parts.push(`<button type="button" class="text-action" data-action="finish" data-id="${id}">Done</button>`);
+    parts.push(`<button type="button" class="text-action" data-action="edit" data-id="${id}" aria-label="Edit ${escapeHtml(book.title)}">Edit</button>`);
+    return `<div class="entry-meta">${parts.join('')}</div>`;
+  }
 
-          <div class="entry-meta">
-            ${dateStr ? `<span class="meta-mono">${escapeHtml(dateStr)}</span>` : ''}
-            ${daysText ? `<span class="meta-mono">${escapeHtml(daysText)}</span>` : ''}
-            ${book.pages ? `<span class="meta-mono">${book.pages} pp.</span>` : ''}
-            ${book.format ? `<span>${escapeHtml(book.format)}</span>` : ''}
-            ${book.subject ? `<span>${escapeHtml(book.subject)}</span>` : ''}
-          </div>
+  function notesHtml(book) {
+    const notes = String(book.notes || '').trim();
+    if (!notes) return '';
+    const long = notes.length > 290 || notes.split('\n').length > 4;
+    const open = state.expandedNotes.has(book.id);
+    return `
+      <div class="entry-notes ${long && !open ? 'is-clamped' : ''}">${escapeHtml(notes)}</div>
+      ${long ? `<button type="button" class="btn-link notes-toggle" data-action="toggle-notes" data-id="${escapeHtml(book.id)}">${open ? 'Show less' : 'Read all the notes'}</button>` : ''}`;
+  }
 
-          ${hasNotes ? `
-            <div class="entry-notes ${longNotes && !isExpanded ? 'is-clamped' : ''}">${escapeHtml(book.notes)}</div>
-            ${longNotes ? `
-              <button type="button" class="btn-link notes-toggle" data-action="toggle-notes" data-id="${escapeHtml(book.id)}">
-                ${isExpanded ? 'Show less' : 'Read full notes'}
-              </button>` : ''}
-          ` : ''}
-
-          <div class="entry-actions">
-            ${st === 'reading' ? `<button type="button" class="text-action text-action-accent" data-action="finish" data-id="${escapeHtml(book.id)}">Mark done</button>` : ''}
-            <button type="button" class="text-action" data-action="edit" data-id="${escapeHtml(book.id)}">Edit</button>
-          </div>
+  function renderEntry(book, { shared, named, showYear }) {
+    const side = starsHtml(book.rating) + realCoverHtml(book);
+    return `
+      <article class="entry by-${readerSlug(book.reader)}">
+        <div class="entry-main">
+          <h3 class="entry-title">${titleHtml(book.title)}</h3>
+          <p class="entry-author">${escapeHtml(displayAuthor(book.author))}${named ? `${book.author ? ' &nbsp; ' : ''}<strong>${readerNameHtml(book.reader)}</strong>` : ''}</p>
+          ${metaHtml(book, { shared, showYear })}
+          ${notesHtml(book)}
         </div>
+        ${side ? `<div class="entry-side">${side}</div>` : ''}
       </article>`;
   }
 
-  function renderSharedGroupCard(g) {
-    const renderCol = (book) => {
-      const dateStr = book.endDate === 'DNF'
-        ? `${formatShortDate(book.startDate)} → DNF`
-        : book.endDate
-          ? `${formatShortDate(book.startDate)} – ${formatShortDate(book.endDate)}`
-          : `Started ${formatShortDate(book.startDate)}`;
-      return `
-        <div class="shared-col">
-          <div class="shared-col-head">
-            ${readerTagHtml(book.reader)}
-            ${book.rating !== null && book.rating !== undefined
-              ? `<span><span class="stars">${formatStars(book.rating)}</span><span class="rating-num">${book.rating}</span></span>`
-              : '<span class="field-hint">Unrated</span>'}
-          </div>
-          <div class="entry-meta">
-            ${dateStr ? `<span class="meta-mono">${escapeHtml(dateStr)}</span>` : ''}
-            ${book.days ? `<span class="meta-mono">${book.days}d</span>` : ''}
-            ${book.pages ? `<span class="meta-mono">${book.pages} pp.</span>` : ''}
-            ${book.format ? `<span>${escapeHtml(book.format)}</span>` : ''}
-          </div>
-          ${book.notes
-            ? `<div class="entry-notes">${escapeHtml(book.notes)}</div>`
-            : `<p class="field-hint" style="margin-top:8px;">No notes recorded.</p>`}
-          <div class="entry-actions">
-            <button type="button" class="text-action" data-action="edit" data-id="${escapeHtml(book.id)}">Edit</button>
-          </div>
-        </div>`;
-    };
-
+  // One book both have read: title over the spine, a page each.
+  function renderPair(g) {
+    const page = (book) => `
+      <div class="leaf by-${readerSlug(book.reader)}">
+        <div class="pair-reader">${readerNameHtml(book.reader)}${starsHtml(book.rating)}</div>
+        ${metaHtml(book)}
+        ${notesHtml(book)}
+      </div>`;
     return `
-      <article class="shared-card">
-        <div class="shared-card-head">
-          ${renderCoverHtml({ title: g.title, author: g.author, coverUrl: g.coverUrl }, 'book-cover-sm')}
-          <div>
-            <h3 class="entry-title">${escapeHtml(g.title)}</h3>
-            ${g.author ? `<p class="entry-author">${escapeHtml(g.author)}</p>` : ''}
-            ${g.subject ? `<p class="field-hint">${escapeHtml(g.subject)}</p>` : ''}
-          </div>
-        </div>
-        <div class="shared-columns">
-          ${renderCol(g.sean)}
-          ${renderCol(g.ariel)}
-        </div>
+      <article class="pair">
+        <header class="pair-head">
+          <h2 class="entry-title">${titleHtml(g.title)}</h2>
+          <p class="entry-author">${escapeHtml(displayAuthor(g.author))}</p>
+        </header>
+        <div class="spread">${page(g.sean)}${page(g.ariel)}</div>
       </article>`;
   }
 
@@ -875,45 +854,62 @@
         <table class="ledger-table">
           <thead>
             <tr>
-              <th>Reader</th>
-              <th>Title &amp; Author</th>
-              <th>Subject</th>
-              <th>Dates</th>
-              <th>Days</th>
-              <th>Rating</th>
-              <th>Pages</th>
-              <th>Format</th>
-              <th>Notes</th>
-              <th></th>
+              <th>Reader</th><th>Book</th><th>Subject</th><th>Dates</th>
+              <th class="td-num">Days</th><th class="td-num">Rating</th><th class="td-num">Pages</th>
+              <th>Format</th><th>Notes</th><th><span class="sr-only">Edit</span></th>
             </tr>
           </thead>
           <tbody>
             ${list.map((b) => `
               <tr>
-                <td>${readerTagHtml(b.reader)}</td>
+                <td><strong>${readerNameHtml(b.reader)}</strong></td>
                 <td>
-                  <div class="td-title">${escapeHtml(b.title)}${sharedIds.has(b.id) ? ' <span class="meta-flag">· Shared</span>' : ''}</div>
-                  <div class="td-author">${escapeHtml(b.author)}</div>
+                  <div class="td-title">${titleHtml(b.title)}</div>
+                  ${escapeHtml(displayAuthor(b.author))}${sharedIds.has(b.id) ? ' &nbsp;<span class="entry-both">Read by both</span>' : ''}
                 </td>
                 <td>${escapeHtml(b.subject)}</td>
-                <td class="td-mono">${escapeHtml(b.startDate || '')}${b.endDate ? ` → ${escapeHtml(b.endDate)}` : ' (reading)'}</td>
-                <td class="td-mono">${b.days ?? ''}</td>
-                <td class="td-mono">${b.rating !== null && b.rating !== undefined ? `★ ${b.rating}` : ''}</td>
-                <td class="td-mono">${b.pages ?? ''}</td>
-                <td>${escapeHtml(b.format)}</td>
+                <td class="td-dates">${escapeHtml(dateRange(b, true))}${entryStatus(b) === 'dnf' ? '<br />Did not finish' : ''}</td>
+                <td class="td-num">${b.days ?? ''}</td>
+                <td class="td-num">${b.rating ?? ''}</td>
+                <td class="td-num">${b.pages ? Number(b.pages).toLocaleString() : ''}</td>
+                <td>${escapeHtml(displayFormat(b.format))}</td>
                 <td><div class="td-note-preview">${escapeHtml(b.notes)}</div></td>
-                <td><button type="button" class="text-action" data-action="edit" data-id="${escapeHtml(b.id)}">Edit</button></td>
+                <td><button type="button" class="text-action" data-action="edit" data-id="${escapeHtml(b.id)}" aria-label="Edit ${escapeHtml(b.title)}">Edit</button></td>
               </tr>`).join('')}
           </tbody>
         </table>
       </div>`;
   }
 
+  function shelfRow(item, kind, inLog) {
+    const data = `data-title="${escapeHtml(item.title)}" data-author="${escapeHtml(item.author)}"`;
+    return `
+      <article class="index-row">
+        <div>
+          <h3 class="index-title">${titleHtml(item.title)}</h3>
+          <p class="index-author">${escapeHtml([displayAuthor(item.author), inLog ? 'already in the log' : ''].filter(Boolean).join(', '))}</p>
+        </div>
+        <div class="index-row-actions">
+          <button type="button" class="text-action text-action-accent" data-action="promote-${kind}" ${data}>Start</button>
+          <button type="button" class="text-action" data-action="delete-${kind}" data-row="${item.rowNumber}" data-title="${escapeHtml(item.title)}">Remove</button>
+        </div>
+      </article>`;
+  }
+
+  function shelfHtml(nameHtml, items, kind) {
+    const logged = new Set(state.data.books.map((b) => normalizeTitleKey(b.title)));
+    return `
+      <section class="shelf">
+        <h2 class="shelf-name">${nameHtml} <span class="count-label">${plural(items.length, 'book')}</span></h2>
+        <div class="shelf-rows ${items.length < 6 ? 'is-short' : ''}">
+          ${items.map((p) => shelfRow(p, kind, logged.has(normalizeTitleKey(p.title)))).join('')}
+        </div>
+      </section>`;
+  }
+
   function renderPossibilities() {
     const q = state.filters.possSearch.trim().toLowerCase();
     const who = state.filters.possSuggester;
-    const loggedKeys = new Set(state.data.books.map((b) => normalizeTitleKey(b.title)));
-
     const sched = state.data.schedule || [];
     const drawer = $('schedule-drawer');
     if (sched.length) {
@@ -922,15 +918,15 @@
       $('schedule-table-wrap').innerHTML = `
         <table class="ledger-table">
           <thead>
-            <tr><th>Week</th><th>Section</th><th>Pages</th><th>Core Pages</th></tr>
+            <tr><th>Week</th><th>Section</th><th>Pages</th><th>Core pages</th></tr>
           </thead>
           <tbody>
             ${sched.map((s) => `
               <tr>
-                <td class="td-mono">${escapeHtml(s.week)}</td>
+                <td class="td-dates">${escapeHtml(s.week)}</td>
                 <td>${escapeHtml(s.section)}</td>
-                <td class="td-mono">${escapeHtml(s.pages)}</td>
-                <td class="td-mono">${escapeHtml(s.realPages)}</td>
+                <td class="td-dates">${escapeHtml(s.pages)}</td>
+                <td class="td-dates">${escapeHtml(s.realPages)}</td>
               </tr>`).join('')}
           </tbody>
         </table>`;
@@ -946,44 +942,26 @@
 
     const el = $('possibilities-list');
     if (!items.length) {
-      el.innerHTML = `<div class="empty-state">No possibilities match that filter.</div>`;
+      el.innerHTML = `<div class="empty-state">Nothing matches that search.</div>`;
       return;
     }
 
-    el.innerHTML = items.map((p) => {
-      const alreadyLogged = loggedKeys.has(normalizeTitleKey(p.title));
-      return `
-        <article class="index-row">
-          <div class="index-row-main">
-            <span class="index-title">${escapeHtml(p.title)}</span>
-            ${p.author ? `<span class="index-author">${escapeHtml(p.author)}</span>` : ''}
-            ${readerTagHtml(p.suggester)}
-            ${alreadyLogged ? '<span class="meta-flag meta-flag-muted">In log</span>' : ''}
-          </div>
-          <div class="index-row-actions">
-            <button type="button" class="text-action text-action-accent"
-              data-action="promote-possibility"
-              data-title="${escapeHtml(p.title)}"
-              data-author="${escapeHtml(p.author)}">Start</button>
-            <button type="button" class="text-action"
-              data-action="delete-possibility"
-              data-row="${p.rowNumber}"
-              data-title="${escapeHtml(p.title)}">Remove</button>
-          </div>
-        </article>`;
-    }).join('');
+    el.innerHTML = ['Sean', 'Ariel', '']
+      .map((who) => [who, items.filter((p) => readerSlug(p.suggester) === (who.toLowerCase() || 'none'))])
+      .filter(([, books]) => books.length)
+      .map(([who, books]) => shelfHtml(who ? readerNameHtml(who) : 'Unsigned', books, 'possibility'))
+      .join('');
   }
 
   function renderSpinoza() {
     const sp = state.data.spinoza || { books: [], links: [] };
     const linksEl = $('spinoza-links');
     const listEl = $('spinoza-list');
-    const loggedKeys = new Set(state.data.books.map((b) => normalizeTitleKey(b.title)));
 
     linksEl.innerHTML = (sp.links || []).map((lk) => {
       const href = safeUrl(lk.url);
       if (!href) return '';
-      return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(lk.label)} &nearr;</a>`;
+      return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(lk.label)}</a>`;
     }).join('');
 
     if (!sp.books || !sp.books.length) {
@@ -991,27 +969,7 @@
       return;
     }
 
-    listEl.innerHTML = sp.books.map((b) => {
-      const inLog = loggedKeys.has(normalizeTitleKey(b.title));
-      return `
-        <article class="index-row">
-          <div class="index-row-main">
-            <span class="index-title">${escapeHtml(b.title)}</span>
-            ${b.author ? `<span class="index-author">${escapeHtml(b.author)}</span>` : ''}
-            ${inLog ? '<span class="meta-flag meta-flag-muted">In log</span>' : ''}
-          </div>
-          <div class="index-row-actions">
-            <button type="button" class="text-action text-action-accent"
-              data-action="promote-spinoza"
-              data-title="${escapeHtml(b.title)}"
-              data-author="${escapeHtml(b.author)}">Start</button>
-            <button type="button" class="text-action"
-              data-action="delete-spinoza"
-              data-row="${b.rowNumber}"
-              data-title="${escapeHtml(b.title)}">Remove</button>
-          </div>
-        </article>`;
-    }).join('');
+    listEl.innerHTML = shelfHtml('Secondary reading', sp.books, 'spinoza');
   }
 
   // ==================== MODALS ====================
@@ -1038,7 +996,7 @@
     $('start-confirm-form').hidden = true;
     $('book-search-input').value = '';
     $('book-search-results').innerHTML = '';
-    $('book-search-status').textContent = 'Search Open Library & Google Books to confirm edition details.';
+    $('book-search-status').textContent = '';
 
     const backfill = qs('.backfill-toggle', $('modal-start'));
     if (backfill) backfill.open = false;
@@ -1095,7 +1053,7 @@
               ${r.subject ? `<span>${escapeHtml(r.subject)}</span>` : ''}
             </div>
           </div>
-          <span class="search-result-pick">Select &rarr;</span>
+          <span class="search-result-pick">Select</span>
         </button>`).join('');
 
       resultsEl.onclick = (ev) => {
@@ -1121,12 +1079,12 @@
     $('start-confirm-form').hidden = false;
 
     $('start-preview-heading').textContent = book.title || 'New Book';
-    $('start-cover-preview').innerHTML = renderCoverHtml({
+    $('start-cover-preview').innerHTML = realCoverHtml({
       title: book.title || 'New Book',
       author: book.author || '',
       reader: state.activeReader,
       coverUrl: book.coverUrl || '',
-    }, 'book-cover-sm');
+    });
 
     $('start-title').value = book.title || '';
     $('start-author').value = book.author || '';
@@ -1156,13 +1114,12 @@
 
     $('finish-entry-id').value = book.id;
     $('finish-book-summary').innerHTML = `
-      ${renderCoverHtml(book, 'book-cover-sm')}
+      ${realCoverHtml(book)}
       <div>
         <div class="entry-title-row">
-          <strong style="font-family:var(--font-serif);">${escapeHtml(book.title)}</strong>
-          ${readerTagHtml(book.reader)}
+          <strong class="finish-title">${escapeHtml(book.title)}</strong>
         </div>
-        ${book.author ? `<div class="field-hint">${escapeHtml(book.author)}</div>` : ''}
+        ${book.author ? `<div>${escapeHtml(displayAuthor(book.author))}</div>` : ''}
         ${book.startDate ? `<div class="field-hint">Started ${escapeHtml(formatShortDate(book.startDate))}</div>` : ''}
       </div>`;
 
@@ -1186,7 +1143,7 @@
     const outcome = qs('input[name="finish-outcome"]:checked')?.value || 'finished';
     const isDnf = outcome === 'dnf';
     $('finish-end-date-field').hidden = isDnf;
-    $('finish-submit-btn').textContent = isDnf ? 'Save as DNF' : 'Save & mark done';
+    $('finish-submit-btn').textContent = isDnf ? 'Save as not finished' : 'Save to the log';
 
     const hint = $('finish-days-hint');
     if (!isDnf && book && book.startDate && $('finish-end-date').value) {
@@ -1217,7 +1174,7 @@
     $('edit-notes').value = book.notes || '';
     $('edit-cover-url').value = book.coverUrl || '';
 
-    $('edit-cover-preview').innerHTML = renderCoverHtml(book, 'book-cover-sm');
+    $('edit-cover-preview').innerHTML = realCoverHtml(book);
 
     state.pickerValues.edit = (book.rating !== null && book.rating !== undefined) ? Number(book.rating) : null;
     renderRatingPicker('edit-rating-picker', 'edit', 'edit-rating-readout');
@@ -1227,7 +1184,7 @@
 
   function openSuggestModal(mode) {
     $('suggest-mode').value = mode;
-    $('modal-suggest-title').textContent = mode === 'spinoza' ? 'Add Spinoza Text' : 'Suggest a Book';
+    $('modal-suggest-title').textContent = mode === 'spinoza' ? 'Add a Spinoza text' : 'Suggest a book';
     $('suggest-who-field').hidden = mode === 'spinoza';
     $('suggest-who').value = state.activeReader;
     $('suggest-title').value = '';
@@ -1381,7 +1338,6 @@
     qsa('[data-active-reader]').forEach((btn) => {
       btn.addEventListener('click', () => {
         setActiveReader(btn.dataset.activeReader);
-        renderCurrentlyReading();
         toast(`Logging as ${state.activeReader}.`);
       });
     });
@@ -1436,7 +1392,7 @@
     });
     $('filter-year').addEventListener('change', (ev) => {
       state.filters.year = ev.target.value;
-      renderStats();
+      renderBoards();
       renderLedger();
     });
     $('filter-status').addEventListener('change', (ev) => {
@@ -1455,6 +1411,8 @@
         renderLedger();
       });
     });
+
+    narrowScreen.addEventListener('change', () => { if (!$('app-shell').hidden) renderLedger(); });
 
     $('poss-search').addEventListener('input', (ev) => {
       state.filters.possSearch = ev.target.value;
@@ -1664,7 +1622,7 @@
                 ${r.subject ? `<span>${escapeHtml(r.subject)}</span>` : ''}
               </div>
             </div>
-            <span class="search-result-pick">Use &rarr;</span>
+            <span class="search-result-pick">Use</span>
           </button>`).join('');
         box.onclick = (ev) => {
           const item = ev.target.closest('[data-edit-pick]');
@@ -1673,11 +1631,11 @@
           if (!r) return;
           if (r.coverUrl) {
             $('edit-cover-url').value = r.coverUrl;
-            $('edit-cover-preview').innerHTML = renderCoverHtml({
+            $('edit-cover-preview').innerHTML = realCoverHtml({
               title: $('edit-title').value,
               author: $('edit-author').value,
               coverUrl: r.coverUrl,
-            }, 'book-cover-sm');
+            });
           }
           if (!$('edit-pages').value && r.pages) $('edit-pages').value = r.pages;
           if (!$('edit-subject').value && r.subject) $('edit-subject').value = r.subject;
@@ -1775,7 +1733,7 @@
             <div class="search-result-title">${escapeHtml(r.title)}</div>
             <div class="search-result-author">${escapeHtml(r.author)}</div>
           </div>
-          <span class="search-result-pick">Fill &rarr;</span>
+          <span class="search-result-pick">Fill</span>
         </button>`).join('');
       box.onclick = (e) => {
         const item = e.target.closest('[data-sugg-pick]');
