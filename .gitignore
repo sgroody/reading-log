@@ -1,0 +1,7 @@
+# Private local preview data (NEVER commit real reading log entries to public GitHub!)
+local-preview-data.js
+*.xlsx
+*.csv
+.env
+.DS_Store
+Thumbs.db
