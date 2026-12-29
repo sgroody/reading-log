@@ -29,15 +29,11 @@
     activeReader: localStorage.getItem(STORAGE.READER) || 'Sean',
     theme: localStorage.getItem(STORAGE.THEME) || 'light',
     viewMode: localStorage.getItem(STORAGE.VIEW) || 'editorial',
-    activeTab: 'log',
     data: {
       spreadsheetTitle: '',
       spreadsheetUrl: '',
       syncedAt: '',
       books: [],
-      possibilities: [],
-      schedule: [],
-      spinoza: { books: [], links: [] },
     },
     filters: {
       search: '',
@@ -45,8 +41,6 @@
       year: 'all',
       status: 'completed',
       sort: 'recent',
-      possSearch: '',
-      possSuggester: 'all',
     },
     expandedNotes: new Set(),
     pickerValues: {
@@ -410,25 +404,6 @@
       };
     } else if (action === 'deleteBook') {
       data.books = data.books.filter((b) => b.id !== extra.id);
-    } else if (action === 'addPossibility') {
-      const item = extra.item || {};
-      data.possibilities.push({
-        rowNumber: data.possibilities.length + 2,
-        suggester: item.suggester || '',
-        title: item.title || '',
-        author: item.author || '',
-      });
-    } else if (action === 'deletePossibility') {
-      data.possibilities = data.possibilities.filter((p) => p.rowNumber !== extra.rowNumber);
-    } else if (action === 'addSpinoza') {
-      const item = extra.item || {};
-      data.spinoza.books.push({
-        rowNumber: data.spinoza.books.length + 2,
-        title: item.title || '',
-        author: item.author || '',
-      });
-    } else if (action === 'deleteSpinoza') {
-      data.spinoza.books = data.spinoza.books.filter((s) => s.rowNumber !== extra.rowNumber);
     }
     saveLocalPreviewStore(data);
     return { ok: true, data };
@@ -598,8 +573,6 @@
     populateYearFilter();
     renderBoards();
     renderLedger();
-    renderPossibilities();
-    renderSpinoza();
   }
 
   function populateYearFilter() {
@@ -881,97 +854,6 @@
       </div>`;
   }
 
-  function shelfRow(item, kind, inLog) {
-    const data = `data-title="${escapeHtml(item.title)}" data-author="${escapeHtml(item.author)}"`;
-    return `
-      <article class="index-row">
-        <div>
-          <h3 class="index-title">${titleHtml(item.title)}</h3>
-          <p class="index-author">${escapeHtml([displayAuthor(item.author), inLog ? 'already in the log' : ''].filter(Boolean).join(', '))}</p>
-        </div>
-        <div class="index-row-actions">
-          <button type="button" class="text-action text-action-accent" data-action="promote-${kind}" ${data}>Start</button>
-          <button type="button" class="text-action" data-action="delete-${kind}" data-row="${item.rowNumber}" data-title="${escapeHtml(item.title)}">Remove</button>
-        </div>
-      </article>`;
-  }
-
-  function shelfHtml(nameHtml, items, kind) {
-    const logged = new Set(state.data.books.map((b) => normalizeTitleKey(b.title)));
-    return `
-      <section class="shelf">
-        <h2 class="shelf-name">${nameHtml} <span class="count-label">${plural(items.length, 'book')}</span></h2>
-        <div class="shelf-rows ${items.length < 6 ? 'is-short' : ''}">
-          ${items.map((p) => shelfRow(p, kind, logged.has(normalizeTitleKey(p.title)))).join('')}
-        </div>
-      </section>`;
-  }
-
-  function renderPossibilities() {
-    const q = state.filters.possSearch.trim().toLowerCase();
-    const who = state.filters.possSuggester;
-    const sched = state.data.schedule || [];
-    const drawer = $('schedule-drawer');
-    if (sched.length) {
-      drawer.hidden = false;
-      $('schedule-count').textContent = `${sched.length} weeks`;
-      $('schedule-table-wrap').innerHTML = `
-        <table class="ledger-table">
-          <thead>
-            <tr><th>Week</th><th>Section</th><th>Pages</th><th>Core pages</th></tr>
-          </thead>
-          <tbody>
-            ${sched.map((s) => `
-              <tr>
-                <td class="td-dates">${escapeHtml(s.week)}</td>
-                <td>${escapeHtml(s.section)}</td>
-                <td class="td-dates">${escapeHtml(s.pages)}</td>
-                <td class="td-dates">${escapeHtml(s.realPages)}</td>
-              </tr>`).join('')}
-          </tbody>
-        </table>`;
-    } else {
-      drawer.hidden = true;
-    }
-
-    const items = (state.data.possibilities || []).filter((p) => {
-      if (who !== 'all' && String(p.suggester || '').toLowerCase() !== who.toLowerCase()) return false;
-      if (q && !`${p.title} ${p.author} ${p.suggester}`.toLowerCase().includes(q)) return false;
-      return true;
-    });
-
-    const el = $('possibilities-list');
-    if (!items.length) {
-      el.innerHTML = `<div class="empty-state">Nothing matches that search.</div>`;
-      return;
-    }
-
-    el.innerHTML = ['Sean', 'Ariel', '']
-      .map((who) => [who, items.filter((p) => readerSlug(p.suggester) === (who.toLowerCase() || 'none'))])
-      .filter(([, books]) => books.length)
-      .map(([who, books]) => shelfHtml(who ? readerNameHtml(who) : 'Unsigned', books, 'possibility'))
-      .join('');
-  }
-
-  function renderSpinoza() {
-    const sp = state.data.spinoza || { books: [], links: [] };
-    const linksEl = $('spinoza-links');
-    const listEl = $('spinoza-list');
-
-    linksEl.innerHTML = (sp.links || []).map((lk) => {
-      const href = safeUrl(lk.url);
-      if (!href) return '';
-      return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(lk.label)}</a>`;
-    }).join('');
-
-    if (!sp.books || !sp.books.length) {
-      listEl.innerHTML = `<div class="empty-state">No texts listed yet.</div>`;
-      return;
-    }
-
-    listEl.innerHTML = shelfHtml('Secondary reading', sp.books, 'spinoza');
-  }
-
   // ==================== MODALS ====================
   function openModal(id) {
     $(id).hidden = false;
@@ -991,7 +873,7 @@
     if (btn) btn.textContent = 'Delete entry';
   }
 
-  function openStartBookModal(prefill = null) {
+  function openStartBookModal() {
     $('start-step-search').hidden = false;
     $('start-confirm-form').hidden = true;
     $('book-search-input').value = '';
@@ -1006,16 +888,10 @@
 
     openModal('modal-start');
 
-    if (prefill && prefill.title) {
-      const q = `${prefill.title} ${prefill.author || ''}`.trim();
-      $('book-search-input').value = q;
-      runStartBookSearch(q, prefill);
-    } else {
-      setTimeout(() => $('book-search-input').focus(), 40);
-    }
+    setTimeout(() => $('book-search-input').focus(), 40);
   }
 
-  async function runStartBookSearch(query, fallbackPrefill = null) {
+  async function runStartBookSearch(query) {
     const status = $('book-search-status');
     const resultsEl = $('book-search-results');
     const btn = $('book-search-btn');
@@ -1028,15 +904,6 @@
       const results = await searchBooksApi(query);
       if (!results.length) {
         status.textContent = 'No matching books found — enter details manually below.';
-        if (fallbackPrefill) {
-          populateStartConfirmForm({
-            title: fallbackPrefill.title,
-            author: fallbackPrefill.author || '',
-            subject: fallbackPrefill.subject || '',
-            pages: '',
-            coverUrl: '',
-          });
-        }
         return;
       }
 
@@ -1060,12 +927,7 @@
         const item = ev.target.closest('[data-pick-idx]');
         if (!item) return;
         const chosen = results[Number(item.dataset.pickIdx)];
-        if (chosen) {
-          populateStartConfirmForm({
-            ...chosen,
-            subject: chosen.subject || (fallbackPrefill && fallbackPrefill.subject) || '',
-          });
-        }
+        if (chosen) populateStartConfirmForm(chosen);
       };
     } catch (_) {
       status.textContent = 'Book lookup unavailable — enter details manually below.';
@@ -1180,20 +1042,6 @@
     renderRatingPicker('edit-rating-picker', 'edit', 'edit-rating-readout');
 
     openModal('modal-edit');
-  }
-
-  function openSuggestModal(mode) {
-    $('suggest-mode').value = mode;
-    $('modal-suggest-title').textContent = mode === 'spinoza' ? 'Add a Spinoza text' : 'Suggest a book';
-    $('suggest-who-field').hidden = mode === 'spinoza';
-    $('suggest-who').value = state.activeReader;
-    $('suggest-title').value = '';
-    $('suggest-author').value = '';
-    $('suggest-search-input').value = '';
-    $('suggest-search-results').hidden = true;
-    $('suggest-search-results').innerHTML = '';
-    openModal('modal-suggest');
-    setTimeout(() => $('suggest-search-input').focus(), 40);
   }
 
   function openSettingsModal() {
@@ -1342,16 +1190,6 @@
       });
     });
 
-    qsa('.nav-tab').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.activeTab = btn.dataset.tab;
-        qsa('.nav-tab').forEach((b) => b.classList.toggle('is-active', b === btn));
-        $('tab-log').hidden = state.activeTab !== 'log';
-        $('tab-possibilities').hidden = state.activeTab !== 'possibilities';
-        $('tab-spinoza').hidden = state.activeTab !== 'spinoza';
-      });
-    });
-
     $('connect-form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const errBox = $('connect-error');
@@ -1414,22 +1252,7 @@
 
     narrowScreen.addEventListener('change', () => { if (!$('app-shell').hidden) renderLedger(); });
 
-    $('poss-search').addEventListener('input', (ev) => {
-      state.filters.possSearch = ev.target.value;
-      renderPossibilities();
-    });
-    qsa('[data-sugg-filter]').forEach((tab) => {
-      tab.addEventListener('click', () => {
-        state.filters.possSuggester = tab.dataset.suggFilter;
-        qsa('[data-sugg-filter]').forEach((t) => t.classList.toggle('is-active', t === tab));
-        renderPossibilities();
-      });
-    });
-
-    $('btn-add-possibility').addEventListener('click', () => openSuggestModal('possibility'));
-    $('btn-add-spinoza').addEventListener('click', () => openSuggestModal('spinoza'));
-
-    document.addEventListener('click', async (ev) => {
+    document.addEventListener('click', (ev) => {
       if (ev.target.closest('[data-close-modal]') || ev.target.classList.contains('modal-backdrop')) {
         closeAllModals();
         return;
@@ -1457,48 +1280,6 @@
         if (state.expandedNotes.has(id)) state.expandedNotes.delete(id);
         else state.expandedNotes.add(id);
         renderLedger();
-      } else if (action === 'promote-possibility') {
-        openStartBookModal({ title: actEl.dataset.title, author: actEl.dataset.author });
-      } else if (action === 'promote-spinoza') {
-        openStartBookModal({ title: actEl.dataset.title, author: actEl.dataset.author, subject: 'Philosophy, Spinoza' });
-      } else if (action === 'delete-possibility') {
-        if (!actEl.dataset.armed) {
-          actEl.dataset.armed = '1';
-          actEl.textContent = 'Confirm?';
-          setTimeout(() => { delete actEl.dataset.armed; actEl.textContent = 'Remove'; }, 3500);
-          return;
-        }
-        actEl.disabled = true;
-        try {
-          const res = await apiCall('deletePossibility', {
-            rowNumber: Number(actEl.dataset.row),
-            title: actEl.dataset.title,
-          });
-          state.data = res.data;
-          renderAll();
-          toast('Removed.');
-        } catch (err) {
-          toast(err.message, true);
-        }
-      } else if (action === 'delete-spinoza') {
-        if (!actEl.dataset.armed) {
-          actEl.dataset.armed = '1';
-          actEl.textContent = 'Confirm?';
-          setTimeout(() => { delete actEl.dataset.armed; actEl.textContent = 'Remove'; }, 3500);
-          return;
-        }
-        actEl.disabled = true;
-        try {
-          const res = await apiCall('deleteSpinoza', {
-            rowNumber: Number(actEl.dataset.row),
-            title: actEl.dataset.title,
-          });
-          state.data = res.data;
-          renderAll();
-          toast('Removed.');
-        } catch (err) {
-          toast(err.message, true);
-        }
       }
     });
 
@@ -1714,64 +1495,6 @@
       }
     });
 
-    $('suggest-search-form').addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const q = $('suggest-search-input').value.trim();
-      if (!q) return;
-      const box = $('suggest-search-results');
-      box.hidden = false;
-      box.innerHTML = '<div class="field-hint" style="padding:8px 0;">Searching…</div>';
-      const results = await searchBooksApi(q);
-      if (!results.length) {
-        box.innerHTML = '<div class="field-hint" style="padding:8px 0;">No matches found — type below.</div>';
-        return;
-      }
-      box.innerHTML = results.slice(0, 5).map((r, i) => `
-        <button type="button" class="search-result-item" data-sugg-pick="${i}">
-          ${renderCoverHtml(r, 'book-cover-sm')}
-          <div class="search-result-meta">
-            <div class="search-result-title">${escapeHtml(r.title)}</div>
-            <div class="search-result-author">${escapeHtml(r.author)}</div>
-          </div>
-          <span class="search-result-pick">Fill</span>
-        </button>`).join('');
-      box.onclick = (e) => {
-        const item = e.target.closest('[data-sugg-pick]');
-        if (!item) return;
-        const r = results[Number(item.dataset.suggPick)];
-        if (r) {
-          $('suggest-title').value = r.title;
-          $('suggest-author').value = r.author;
-          box.hidden = true;
-        }
-      };
-    });
-
-    $('suggest-form').addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      const mode = $('suggest-mode').value;
-      const btn = $('suggest-submit-btn');
-      btn.disabled = true;
-      btn.textContent = 'Adding…';
-      try {
-        const item = {
-          suggester: $('suggest-who').value,
-          title: $('suggest-title').value.trim(),
-          author: $('suggest-author').value.trim(),
-        };
-        const res = await apiCall(mode === 'spinoza' ? 'addSpinoza' : 'addPossibility', { item });
-        state.data = res.data;
-        closeAllModals();
-        renderAll();
-        toast(`Added "${item.title}".`);
-      } catch (err) {
-        toast(err.message || 'Could not add.', true);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Add to list';
-      }
-    });
-
     $('btn-copy-invite').addEventListener('click', async () => {
       if (!state.conn) return;
       const base = window.location.origin + window.location.pathname;
@@ -1804,7 +1527,7 @@
       const anyModalOpen = qsa('.modal-backdrop').some((m) => !m.hidden);
       if (inInput || anyModalOpen) return;
 
-      if (ev.key === '/' && state.activeTab === 'log') {
+      if (ev.key === '/') {
         ev.preventDefault();
         $('filter-search').focus();
       } else if ((ev.key === 'n' || ev.key === 'N') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {

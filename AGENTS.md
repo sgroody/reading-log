@@ -1,6 +1,6 @@
 # Common Reading Log
 
-A lightweight web app for Sean and Ariel's shared reading log, reading group possibilities list, and Spinoza Extravaganza shelf.
+A lightweight web app for Sean and Ariel's shared reading log.
 
 ## How it works
 - **Frontend:** Zero-dependency vanilla HTML, CSS, and JavaScript (`index.html`, `styles.css`, `app.js`). Hosted on GitHub Pages (public repo, zero private data inside).
@@ -17,6 +17,9 @@ A lightweight web app for Sean and Ariel's shared reading log, reading group pos
 - **Never commit `local-preview-data.js` or any `.xlsx`/`.csv` exports** — `.gitignore` blocks them so personal reading notes never enter a public GitHub repo.
 - **Never overwrite Column L** in `Reading Log` (it holds Ariel's summary formulas) or **Columns E–I** in `Reading Group Possibilities` (reading group schedule).
 - **CORS rule for Apps Script:** Always send `POST` requests with `Content-Type: text/plain;charset=utf-8` (not `application/json`) so browsers skip the `OPTIONS` preflight that Google Apps Script does not handle.
+
+## Scope
+- The site shows only the `Reading Log` tab. The reading group and Spinoza tabs stay in the Google Sheet (removed from the site at Sean's request, 2026-12-29). `Code.gs` can still read and write them, but nothing on the site uses that.
 
 ## Design rules
 - **Facing pages.** Sean is always the left page, Ariel the right, with months down the middle. One reader at a time, and phones, use a single column.

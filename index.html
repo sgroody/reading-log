@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Reading Log</title>
   <meta name="description" content="A shared reading log." />
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <!-- ==================== SIGN-IN SCREEN ==================== -->
@@ -32,11 +32,6 @@
   <div id="app-shell" class="app-shell" hidden>
     <header class="masthead wrap">
       <h1 class="masthead-title">Reading Log</h1>
-      <nav class="nav-row" aria-label="Sections">
-        <button type="button" class="nav-tab is-active" data-tab="log">Log</button>
-        <button type="button" class="nav-tab" data-tab="possibilities">Reading group</button>
-        <button type="button" class="nav-tab" data-tab="spinoza">Spinoza Extravaganza</button>
-      </nav>
       <div class="masthead-controls">
         <div class="reader-toggle" role="group" aria-label="Who is logging">
           <span class="reader-toggle-label">Logging as</span>
@@ -79,7 +74,7 @@
 
     <main class="page">
       <!-- ==================== LOG ==================== -->
-      <section id="tab-log">
+      <section>
         <section class="band band-split" aria-label="Reading now">
           <div id="boards" class="wrap boards"></div>
         </section>
@@ -133,46 +128,6 @@
         </div>
       </section>
 
-      <!-- ==================== READING GROUP ==================== -->
-      <section id="tab-possibilities" hidden>
-        <header class="band band-shared">
-          <div class="wrap">
-            <h2 class="section-heading">What to read next</h2>
-            <button type="button" id="btn-add-possibility" class="btn">Suggest a book</button>
-          </div>
-        </header>
-        <div class="wrap">
-          <details id="schedule-drawer" class="schedule-drawer" hidden>
-            <summary>Reading group schedule, <span id="schedule-count"></span></summary>
-            <div id="schedule-table-wrap" class="table-wrap"></div>
-          </details>
-          <div class="controls-bar">
-            <div class="filter-tabs" role="group" aria-label="Suggested by">
-              <button type="button" class="filter-tab is-active" data-sugg-filter="all">Everything</button>
-              <button type="button" class="filter-tab" data-sugg-filter="Sean">Sean</button>
-              <button type="button" class="filter-tab" data-sugg-filter="Ariel">Ariel</button>
-            </div>
-            <div class="search-wrap">
-              <input id="poss-search" type="search" placeholder="Search titles and authors" aria-label="Search suggestions" />
-            </div>
-          </div>
-          <div id="possibilities-list"></div>
-        </div>
-      </section>
-
-      <!-- ==================== SPINOZA ==================== -->
-      <section id="tab-spinoza" hidden>
-        <header class="band band-shared">
-          <div class="wrap">
-            <h2 class="section-heading">Spinoza Extravaganza</h2>
-            <button type="button" id="btn-add-spinoza" class="btn">Add a text</button>
-          </div>
-        </header>
-        <div class="wrap">
-          <div id="spinoza-links" class="resource-row"></div>
-          <div id="spinoza-list"></div>
-        </div>
-      </section>
     </main>
   </div>
 
@@ -458,47 +413,6 @@
     </div>
   </div>
 
-  <!-- ==================== MODAL: SUGGEST BOOK ==================== -->
-  <div id="modal-suggest" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-suggest-title">
-    <div class="modal modal-md">
-      <div class="modal-head">
-        <h2 id="modal-suggest-title">Suggest a book</h2>
-        <button type="button" class="modal-close" data-close-modal aria-label="Close">&times;</button>
-      </div>
-
-      <div class="modal-body form-stack">
-        <form id="suggest-search-form" class="search-modal-bar">
-          <input id="suggest-search-input" type="search" placeholder="Search a title to auto-fill…" autocomplete="off" />
-          <button type="submit" class="btn btn-secondary">Search</button>
-        </form>
-        <div id="suggest-search-results" class="search-results search-results-compact" hidden></div>
-
-        <form id="suggest-form" class="form-stack">
-          <div class="field">
-            <label for="suggest-title">Book title *</label>
-            <input id="suggest-title" type="text" required />
-          </div>
-          <div class="field">
-            <label for="suggest-author">Author</label>
-            <input id="suggest-author" type="text" />
-          </div>
-          <div class="field" id="suggest-who-field">
-            <label for="suggest-who">Suggested by</label>
-            <select id="suggest-who">
-              <option value="Sean">Sean</option>
-              <option value="Ariel">Ariel</option>
-            </select>
-          </div>
-          <input id="suggest-mode" type="hidden" value="possibility" />
-          <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
-            <button type="submit" id="suggest-submit-btn" class="btn btn-primary">Add to list</button>
-          </div>
-        </form>
-      </div>
-    </div>
-  </div>
-
   <!-- ==================== MODAL: SETTINGS ==================== -->
   <div id="modal-settings" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
     <div class="modal modal-md">
@@ -550,6 +464,6 @@
   <div id="toast-region" class="toast-region" aria-live="polite"></div>
 
   <script src="local-preview-data.js" onerror="void 0"></script>
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
