@@ -21,7 +21,7 @@ A lightweight web app for Sean and Ariel's shared reading log.
 ## Views
 - `#log` (home), `#calendar`, and `#book=<id>`. `showView()` in `app.js` reads the address and shows the right one, so Back and bookmarks work.
 - Clicking a title anywhere opens the book view: all books in a side list, one book with its full notes. The side list is hidden below 940px.
-- A book with no cover in the sheet has one looked up on Open Library when it is opened. It is remembered in that browser only and never written to the sheet.
+- A book with no cover in the sheet has one looked up when it scrolls into view: Open Library first, then Apple Books, with a strict title and author match. Results are remembered in that browser only and never written to the sheet. Do not commit a list of covers: this repository is public and it would reveal the reading list.
 
 ## Scope
 - The site shows only the `Reading Log` tab. The reading group and Spinoza tabs stay in the Google Sheet (removed from the site at Sean's request, 2026-12-29). `Code.gs` can still read and write them, but nothing on the site uses that.

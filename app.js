@@ -11,7 +11,7 @@
     THEME: 'crl_theme_v1',
     VIEW: 'crl_view_mode_v1',
     LOCAL_DATA: 'crl_local_preview_data_v1',
-    COVERS: 'crl_found_covers_v1',
+    COVERS: 'crl_found_covers_v2',
   };
 
   const RATING_STEPS = [null, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
@@ -733,48 +733,237 @@
     }).join('');
   }
 
-  // A book with no cover in the sheet gets one looked up when it is opened. The result is
-  // remembered in this browser only; nothing is written to the sheet.
-  const coverMisses = new Set();
-  function savedCovers() {
+  // ==================== COVERS ====================
+  // A book with no cover in the sheet gets one looked up when it comes into view: Open Library
+  // first, then Apple Books. What was found (or the time nothing was) is remembered in this
+  // browser only; nothing is written to the sheet.
+  const COVER_RETRY_MS = 14 * 86400000;
+  const coverStore = (() => {
     try { return JSON.parse(localStorage.getItem(STORAGE.COVERS)) || {}; } catch (_) { return {}; }
+  })();
+  const coverJobs = new Map(); // key -> promise, so one book is never looked up twice at once
+  const coverQueue = [];
+  let coverWorkers = 0;
+
+  const plainText = (t) => String(t || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/['’‘`.]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/^(the|a|an) /, '');
+  const titleStem = (t) => String(t || '').split(/\s*[:;/(=]\s*/)[0];
+  const coverKey = (book) => `${plainText(book.title)}|${plainText(lastName(book.author))}`;
+
+  function rememberCover(key, value) {
+    coverStore[key] = value;
+    try { localStorage.setItem(STORAGE.COVERS, JSON.stringify(coverStore)); } catch (_) { /* storage full or blocked */ }
   }
 
-  async function findCover(book) {
-    const key = `${normalizeTitleKey(book.title)}|${lastName(book.author).toLowerCase()}`;
-    const known = savedCovers()[key];
-    if (known) return known;
-    if (coverMisses.has(key)) return '';
-    const wanted = normalizeTitleKey(mainTitle(book.title));
-    const q = `${mainTitle(book.title)} ${lastName(book.author)}`.replace(/[“”"]/g, '');
+  // A cover address, '' when there is none to be had, or null when nobody has looked yet.
+  function knownCover(book) {
+    const own = safeUrl(book.coverUrl);
+    if (own) return own;
+    if (!String(book.title || '').trim()) return '';
+    const known = coverStore[coverKey(book)];
+    if (typeof known === 'string') return known;
+    return typeof known === 'number' && Date.now() - known < COVER_RETRY_MS ? '' : null;
+  }
+
+  const smallCover = (url) => url.replace(/(covers\.openlibrary\.org\/.*)-L\.jpg$/, '$1-M.jpg').replace(/\/600x900bb\.jpg$/, '/240x360bb.jpg');
+  const largeCover = (url) => url.replace(/(covers\.openlibrary\.org\/.*)-[SM]\.jpg$/, '$1-L.jpg');
+
+  // How well a found title fits ours; 0 means it is some other book.
+  function titleFit(ours, found) {
+    const full = plainText(ours);
+    const stem = plainText(titleStem(ours));
+    const part = plainText(String(ours).split(': ').slice(1).join(' '));
+    const theirs = plainText(found);
+    const theirStem = plainText(titleStem(found));
+    if (!theirStem) return 0;
+    if (theirs === full) return 5;
+    if (part.includes(' ') && theirs === part) return 4; // "The Lord of the Rings: The Two Towers"
+    if (theirs === stem) return 3;
+    if (theirStem === stem) return 2;
+    return theirStem.split(' ').length >= 3 && full.startsWith(`${theirStem} `) ? 1 : 0;
+  }
+
+  function authorFits(ours, found) {
+    const names = plainText(displayAuthor(ours)).split(' ').filter((t) => t.length > 2);
+    const theirs = plainText(found);
+    if (!names.length) return true;
+    if (theirs && !/[a-z]/.test(theirs) && /[a-z]/.test(names.join(''))) return true; // listed in another alphabet
+    const set = new Set(theirs.split(' '));
+    return names.some((t) => set.has(t));
+  }
+
+  // The found books that really are this one, closest title first.
+  function fittingCovers(book, found) {
+    return found
+      .map((c) => ({ ...c, fit: c.url && authorFits(book.author, c.author) ? titleFit(book.title, c.title) : 0 }))
+      .filter((c, i, all) => c.fit && all.findIndex((o) => o.url === c.url) === i)
+      .sort((a, b) => b.fit - a.fit || (b.price || 0) - (a.price || 0));
+  }
+
+  // Some Open Library "covers" are a blank binding or a scanned title page. This measures the
+  // percentage of the picture that is one colour: those come out at 84 or more, real covers
+  // below 80. Gives null when the picture will not load.
+  const PLAIN = 82;
+  const BLANK = 99;
+  function plainness(url) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onerror = () => resolve(null);
+      setTimeout(() => resolve(null), 10000);
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 40;
+          canvas.height = 60;
+          const pen = canvas.getContext('2d', { willReadFrequently: true });
+          pen.drawImage(img, 0, 0, 40, 60);
+          const px = pen.getImageData(3, 3, 34, 54).data;
+          const bins = new Map();
+          for (let i = 0; i < px.length; i += 4) {
+            const k = ((px[i] >> 5) << 6) | ((px[i + 1] >> 5) << 3) | (px[i + 2] >> 5);
+            const b = bins.get(k) || [0, 0, 0, 0];
+            bins.set(k, [b[0] + 1, b[1] + px[i], b[2] + px[i + 1], b[3] + px[i + 2]]);
+          }
+          const [n, r, g, bl] = [...bins.values()].sort((a, b) => b[0] - a[0])[0];
+          let near = 0;
+          for (let i = 0; i < px.length; i += 4) {
+            if (Math.hypot(px[i] - r / n, px[i + 1] - g / n, px[i + 2] - bl / n) < 48) near += 1;
+          }
+          resolve(Math.round((near / (px.length / 4)) * 100));
+        } catch (_) { resolve(null); }
+      };
+      img.src = smallCover(url);
+    });
+  }
+
+  async function coverSearch(url) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
+    if (!res.ok) throw new Error(`Cover search failed (HTTP ${res.status}).`);
+    return res.json();
+  }
+
+  const coverQuery = (book) => encodeURIComponent(`${titleStem(book.title).replace(/[“”"]/g, '')} ${lastName(book.author)}`.trim());
+
+  // Gives { url, good, sure }. "good" means a proper cover rather than a scanned title page;
+  // "sure" is false when the service did not answer, so it is worth asking again another day.
+  async function openLibraryCover(book) {
+    const olUrl = (id) => (id > 0 ? `https://covers.openlibrary.org/b/id/${id}-L.jpg` : '');
+    let sure = true;
+    let spare = { url: '', plain: BLANK };
     try {
-      const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=10&fields=title,author_name,cover_i`,
-        { signal: AbortSignal.timeout(9000) });
-      if (!res.ok) return '';
-      const hit = ((await res.json()).docs || []).find((d) => d.cover_i
-        && normalizeTitleKey(d.title).startsWith(wanted)
-        && authorsCompatible(book.author, (d.author_name || []).join(' ')));
-      if (!hit) { coverMisses.add(key); return ''; }
-      const url = `https://covers.openlibrary.org/b/id/${hit.cover_i}-L.jpg`;
-      localStorage.setItem(STORAGE.COVERS, JSON.stringify({ ...savedCovers(), [key]: url }));
-      return url;
+      const json = await coverSearch(`https://openlibrary.org/search.json?q=${coverQuery(book)}&limit=10&lang=en&fields=key,title,author_name,cover_i,editions,editions.key,editions.title,editions.cover_i`);
+      const found = fittingCovers(book, (json.docs || []).flatMap((d) => {
+        const author = (d.author_name || []).join(' ');
+        const ed = d.editions && d.editions.docs && d.editions.docs[0];
+        return [
+          ...(ed ? [{ title: ed.title, author, url: olUrl(ed.cover_i) }] : []),
+          { title: d.title, author, url: olUrl(d.cover_i) },
+        ];
+      }));
+      for (const { url } of found.slice(0, 4)) {
+        const plain = await plainness(url);
+        if (plain === null) { sure = false; continue; }
+        if (plain < PLAIN) return { url, good: true, sure };
+        if (plain < spare.plain) spare = { url, plain };
+      }
+    } catch (_) { sure = false; }
+    return { url: spare.url, good: false, sure };
+  }
+
+  // Apple allows about 20 searches a minute, so these go one by one, and stop for this visit
+  // as soon as one is refused.
+  const APPLE_GAP_MS = 3000;
+  let appleLast = Promise.resolve();
+  let appleRefused = false;
+  function appleCover(book) {
+    const turn = appleLast.then(() => askApple(book));
+    appleLast = turn.then(() => (appleRefused ? null : new Promise((next) => { setTimeout(next, APPLE_GAP_MS); })));
+    return turn;
+  }
+
+  async function askApple(book) {
+    if (appleRefused) return { url: '', sure: false };
+    try {
+      const json = await coverSearch(`https://itunes.apple.com/search?media=ebook&entity=ebook&country=US&limit=25&term=${coverQuery(book)}`);
+      // Dearest first: free copies of old books mostly have a plain generated cover.
+      const [best] = fittingCovers(book, (json.results || []).map((d) => ({
+        title: d.trackName,
+        author: d.artistName,
+        price: d.price,
+        url: safeUrl(d.artworkUrl100).replace(/\/100x100bb\.jpg$/, '/600x900bb.jpg'),
+      })));
+      return { url: best ? best.url : '', sure: true };
     } catch (_) {
-      return '';
+      appleRefused = true;
+      return { url: '', sure: false };
     }
+  }
+
+  // Two Open Library lookups at a time, to be polite; books it cannot help with go on to Apple.
+  function findCover(book) {
+    const known = knownCover(book);
+    if (known !== null) return Promise.resolve(known);
+    const key = coverKey(book);
+    if (!coverJobs.has(key)) {
+      coverJobs.set(key, new Promise((resolve) => { coverQueue.push({ book, key, resolve }); }));
+      if (coverWorkers < 2) runCoverQueue();
+    }
+    return coverJobs.get(key);
+  }
+
+  async function runCoverQueue() {
+    coverWorkers += 1;
+    while (coverQueue.length) {
+      const { book, key, resolve } = coverQueue.shift();
+      const first = await openLibraryCover(book);
+      if (first.good) {
+        rememberCover(key, first.url);
+        resolve(first.url);
+      } else {
+        appleCover(book).then((second) => {
+          const url = second.url || first.url;
+          if (second.url || (first.sure && second.sure)) rememberCover(key, url || Date.now());
+          resolve(url);
+        });
+      }
+    }
+    coverWorkers -= 1;
+  }
+
+  // Loads a cover into its slot. A slot with nothing to show is removed, never filled with a stand-in.
+  function putCover(slot, url, size) {
+    if (!url) { slot.remove(); return; }
+    const img = new Image();
+    img.alt = '';
+    img.onload = () => { if (img.naturalWidth > 20) slot.replaceChildren(img); else slot.remove(); };
+    img.onerror = () => slot.remove();
+    img.src = size(url);
+  }
+
+  function coverSlotHtml(book) {
+    return knownCover(book) === '' ? '' : `<div class="book-cover is-waiting" data-cover="${escapeHtml(book.id)}"></div>`;
+  }
+
+  const coverWatcher = new IntersectionObserver((entries) => {
+    entries.forEach(async ({ isIntersecting, target }) => {
+      if (!isIntersecting) return;
+      coverWatcher.unobserve(target);
+      const book = state.data && state.data.books.find((b) => b.id === target.dataset.cover);
+      if (!book) return;
+      const url = await findCover(book);
+      if (target.isConnected) putCover(target, url, smallCover);
+    });
+  }, { rootMargin: '500px 0px' });
+
+  function watchCovers(root) {
+    qsa('[data-cover]', root).forEach((slot) => coverWatcher.observe(slot));
   }
 
   async function fillBookCover(book) {
     const slot = $('book-cover-slot');
-    const own = safeUrl(book.coverUrl);
-    const url = own || await findCover(book);
-    if (!slot.isConnected) return; // moved on to another book meanwhile
-    if (!url) { slot.remove(); return; }
-    const img = new Image();
-    img.alt = '';
-    if (!own) img.title = 'Cover found on Open Library; it may be a different edition. Use Edit to choose another.';
-    img.onload = () => { if (img.naturalWidth > 20) slot.replaceChildren(img); else slot.remove(); };
-    img.onerror = () => slot.remove();
-    img.src = url;
+    const url = await findCover(book);
+    if (slot.isConnected) putCover(slot, url, largeCover); // else moved on to another book
   }
 
   // Two readers' books against one time axis: Sean above it, Ariel below.
@@ -929,6 +1118,7 @@
         </section>`;
     };
     $('boards').innerHTML = board('Sean') + board('Ariel');
+    watchCovers($('boards'));
   }
 
   function boardBook(book, today) {
@@ -941,7 +1131,7 @@
     const id = escapeHtml(book.id);
     return `
       <article class="now">
-        ${realCoverHtml(book)}
+        ${coverSlotHtml(book)}
         <div class="now-body">
           <h3 class="now-title">${bookLink(book, escapeHtml(book.title))}</h3>
           ${book.author ? `<p>${escapeHtml(displayAuthor(book.author))}</p>` : ''}
@@ -1008,6 +1198,7 @@
       container.innerHTML = groups.length
         ? groups.map(renderPair).join('')
         : '<div class="empty-state">No shared books match these filters.</div>';
+      watchCovers(container);
       return;
     }
 
@@ -1018,6 +1209,7 @@
       container.innerHTML = renderLedgerTable(list, sharedIds);
     } else {
       container.innerHTML = renderPages(list, sharedIds);
+      watchCovers(container);
     }
   }
 
@@ -1101,7 +1293,7 @@
   }
 
   function renderEntry(book, { shared, named, showYear }) {
-    const side = starsHtml(book.rating) + realCoverHtml(book);
+    const side = starsHtml(book.rating) + coverSlotHtml(book);
     return `
       <article class="entry by-${readerSlug(book.reader)}">
         <div class="entry-main">
@@ -1125,6 +1317,7 @@
     return `
       <article class="pair">
         <header class="pair-head">
+          ${coverSlotHtml(safeUrl(g.sean.coverUrl) || !safeUrl(g.ariel.coverUrl) ? g.sean : g.ariel)}
           <h2 class="entry-title">${bookLink(state.activeReader === 'Ariel' ? g.ariel : g.sean, titleHtml(g.title))}</h2>
           <p class="entry-author">${escapeHtml(displayAuthor(g.author))}</p>
         </header>
@@ -1287,7 +1480,7 @@
 
     $('finish-entry-id').value = book.id;
     $('finish-book-summary').innerHTML = `
-      ${realCoverHtml(book)}
+      ${coverSlotHtml(book)}
       <div>
         <div class="entry-title-row">
           <strong class="finish-title">${escapeHtml(book.title)}</strong>
@@ -1295,6 +1488,7 @@
         ${book.author ? `<div>${escapeHtml(displayAuthor(book.author))}</div>` : ''}
         ${book.startDate ? `<div class="field-hint">Started ${escapeHtml(formatShortDate(book.startDate))}</div>` : ''}
       </div>`;
+    watchCovers($('finish-book-summary'));
 
     const radio = qs(`input[name="finish-outcome"][value="${defaultOutcome}"]`);
     if (radio) radio.checked = true;
@@ -1347,7 +1541,8 @@
     $('edit-notes').value = book.notes || '';
     $('edit-cover-url').value = book.coverUrl || '';
 
-    $('edit-cover-preview').innerHTML = realCoverHtml(book);
+    $('edit-cover-preview').innerHTML = coverSlotHtml(book);
+    watchCovers($('edit-cover-preview'));
 
     state.pickerValues.edit = (book.rating !== null && book.rating !== undefined) ? Number(book.rating) : null;
     renderRatingPicker('edit-rating-picker', 'edit', 'edit-rating-readout');
